@@ -92,6 +92,12 @@ only after five owner retries because the callback gas limit was still the 300,0
 deployment.
 <!-- run:outcomes:end -->
 
+The history behind that table is the guard's own event log on Base Sepolia
+([`PositionGuard` events](https://base-sepolia.blockscout.com/address/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4?tab=logs))
+and the reactive contract's log on Lasna
+([`PulseGuardReactive` events](https://lasna.reactscan.net/address/0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539)):
+`RuleRegistered` → `RuleProtected` is the whole life of the rule, and nothing else appears.
+
 ### What went wrong during this run (and is in the record)
 
 Between the control reaction and the origin trade the reactive contract's REACT reserve ran out: its debt at the

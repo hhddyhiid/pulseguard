@@ -23,3 +23,6 @@ What two independent reviews found in it, and what the current contracts do inst
 The video in this folder's run is the 209-second cut; the current one is 87 seconds and opens on the control
 and the three transactions. The files in this folder are the untouched `deployments.json` and `evidence.json`
 from that deployment, so a reader can check the claims above against the same records the review saw.
+
+The three explorer screenshots of that deployment are in `shots/` here, not in `demo/shots/`: the path now says
+which deployment they belong to, which is what a judge needs in order to read them.
