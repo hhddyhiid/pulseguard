@@ -1,4 +1,4 @@
-.PHONY: build test verify local snapshot test-report docs deploy seed arm sync control trigger latency video dashboard-data all clean status
+.PHONY: build test verify local snapshot test-report docs readme deploy seed arm sync control trigger latency video dashboard-data all clean status
 
 build:
 	forge build
@@ -49,6 +49,10 @@ latency:
 status:
 	python3 ops/deploy.py status
 
+# The run tables in README.md are generated from the record, so a number cannot drift by hand.
+readme:
+	python3 ops/fill_readme.py
+
 # --- recording -------------------------------------------------------------------------------
 dashboard-data:
 	cp deployments.json evidence.json dashboard/
@@ -57,7 +61,7 @@ video:
 	python3 ops/build_video.py
 
 # One recorded run, in the only order that works (subscriptions before logs).
-all: build test deploy seed arm sync control trigger latency dashboard-data docs video
+all: build test deploy seed arm sync control trigger latency dashboard-data readme docs video
 
 clean:
 	forge clean && rm -rf demo/frames demo/audio

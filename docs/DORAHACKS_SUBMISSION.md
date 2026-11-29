@@ -20,7 +20,7 @@ Crypto / Web3 · DeFi · Base · Reactive
 https://github.com/hhddyhiid/pulseguard
 
 **Video (direct .mp4, served as video/mp4)**
-https://check.amerb.com/pulseguard/pulseguard-demo-v4.mp4
+https://check.amerb.com/pulseguard/pulseguard-demo-v5.mp4
 
 ## Organizer questions
 
