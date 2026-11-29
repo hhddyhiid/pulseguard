@@ -1,0 +1,29 @@
+anvil on http://127.0.0.1:8699 · chain id 84532 (pretending to be Base Sepolia)
+
+system contract    0x8888888888888888888888888888888888888888  (MockSystem etched, so onlySystem passes)
+callback proxy     0x476F44b11F5C942c58f4c8E3d0300E5710743585
+
+PulseGuardReactive 0x5FC8d32690cc91D4c39d9d3abcBD16989F875707
+PositionGuard      0x0165878A594ca255338adfa4d48449f69242Eb8F
+ALPHA pool         0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
+BETA pool          0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9
+
+rule armed at 2,400 USDC/WETH      tx 0x9b4fdb284e04d0d0247a29d4819b88d7f7a24282f2b25bccf7367fa707a01589
+mirrored rules            1
+live price                2,500.00 USDC/WETH
+
+origin swap        tx 0x2a0b76cc1ab6f30e42b4845e64670b48c4aada7ba997dca1214b301d2732e5de  (3 mWETH into ALPHA)
+                   ALPHA 200,000.00 / 80.00 → 192,791.99 / 83.00
+react()            tx 0xd5fe1f26d3463db230cebcae5eadf752af34c7c5f12f654afb40c7e83da64721
+live price         2,322.80 USDC/WETH
+protections fired  1
+callback request   → protect(0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266)
+                   minOut 4,477.76 mUSDC · trigger 2,322.80 USDC/WETH
+protect()          tx 0x9cabb30db7f7d88ec93c5b66570dded6592a70fe19ccd8c006e06eb504a77bf2
+
+mUSDC to the owner   +4,522.99
+escrow left          0.00 mWETH · rule active=False
+WETH held by guard   0.00
+mirrored rule state  status=3  (3 = Done)
+
+the whole loop works on a bare EVM: event → react() → callback → protection.

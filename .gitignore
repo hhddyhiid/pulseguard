@@ -1,0 +1,16 @@
+# build artefacts
+out/
+cache/
+broadcast/
+
+# keep vendored forge-std and reactive-lib so a clone builds offline
+!lib/
+
+# local secrets and machine state
+.env.testnet
+demo/audio/
+demo/frames/
+
+# python
+__pycache__/
+*.pyc

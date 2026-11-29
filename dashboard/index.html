@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PulseGuard · cross-chain stop-loss sentinel</title>
+<style>
+  :root {
+    --bg: #07080d;
+    --panel: #0e1119;
+    --panel-2: #131824;
+    --line: #1d2431;
+    --text: #e8ecf5;
+    --muted: #7d8798;
+    --pulse: #6ee7ff;
+    --armed: #7ef0b3;
+    --warn: #ffcf70;
+    --danger: #ff7a8a;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 20% -10%, #10243a 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .mark {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: linear-gradient(140deg, #6ee7ff, #4f7cff 60%, #a855f7);
+    box-shadow: 0 0 34px rgba(110, 231, 255, .35);
+    display: grid; place-items: center; font-weight: 800; color: #06080f;
+  }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .pill {
+    font-family: var(--mono); font-size: 12px; padding: 7px 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  }
+  .pill.live { color: var(--armed); border-color: rgba(126, 240, 179, .35); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--armed); margin-right: 7px; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+
+  .grid { display: grid; gap: 14px; margin-top: 22px; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g2 { grid-template-columns: 1.4fr 1fr; }
+  @media (max-width: 900px) { .g3, .g4, .g2 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px;
+  }
+  .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .09em; }
+  .value { font-family: var(--mono); font-size: 30px; margin-top: 10px; letter-spacing: -.4px; }
+  .value.small { font-size: 19px; }
+  .unit { color: var(--muted); font-size: 13px; font-family: var(--mono); margin-left: 6px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  .loop { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+  .hop {
+    flex: 1 1 220px; border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+    background: rgba(255,255,255,.015);
+  }
+  .hop .chain { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .hop .what { font-size: 15px; margin: 8px 0 10px; }
+  .hop .ms { font-family: var(--mono); color: var(--pulse); font-size: 13px; }
+  .arrow { display: grid; place-items: center; color: var(--muted); font-size: 20px; }
+  a { color: var(--pulse); text-decoration: none; font-family: var(--mono); font-size: 12px; }
+  a:hover { text-decoration: underline; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  td.mono, .mono { font-family: var(--mono); }
+  .state { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-family: var(--mono); }
+  .s-armed { background: rgba(126,240,179,.12); color: var(--armed); }
+  .s-pending { background: rgba(255,207,112,.12); color: var(--warn); }
+  .s-done { background: rgba(110,231,255,.12); color: var(--pulse); }
+  .s-failed { background: rgba(255,122,138,.12); color: var(--danger); }
+  .s-none { background: rgba(125,135,152,.12); color: var(--muted); }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 26px; line-height: 1.7; }
+  .bar { height: 6px; border-radius: 999px; background: var(--line); margin-top: 12px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #6ee7ff, #7ef0b3); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="mark">P</div>
+      <div>
+        <h1>PulseGuard</h1>
+        <div class="sub">Cross-chain stop-loss sentinel · Reactive Omni Buildathon · Base Sepolia ⇄ Reactive Lasna</div>
+      </div>
+    </div>
+    <div id="status" class="pill">connecting…</div>
+  </header>
+
+  <div class="grid g3">
+    <div class="card">
+      <div class="label">ALPHA venue · Base Sepolia</div>
+      <div class="value"><span id="alphaPrice">—</span><span class="unit">USDC/WETH</span></div>
+      <div class="note" id="alphaReserves">reserves —</div>
+    </div>
+    <div class="card">
+      <div class="label">BETA venue · Base Sepolia</div>
+      <div class="value"><span id="betaPrice">—</span><span class="unit">USDC/WETH</span></div>
+      <div class="note" id="betaReserves">reserves —</div>
+    </div>
+    <div class="card">
+      <div class="label">Trigger price (lowest credible venue)</div>
+      <div class="value" style="color: var(--pulse)"><span id="triggerPrice">—</span><span class="unit">USDC/WETH</span></div>
+      <div class="note">Mirrored on Lasna, recomputed on every log</div>
+    </div>
+  </div>
+
+  <div class="grid g4">
+    <div class="card">
+      <div class="label">Rules armed</div>
+      <div class="value"><span id="rulesArmed">—</span><span class="unit">/ <span id="rulesTotal">—</span></span></div>
+    </div>
+    <div class="card">
+      <div class="label">Protections fired</div>
+      <div class="value"><span id="fires">—</span></div>
+      <div class="note" id="lastFire">last —</div>
+    </div>
+    <div class="card">
+      <div class="label">Last min-out floor</div>
+      <div class="value small"><span id="lastMinOut">—</span><span class="unit">mUSDC</span></div>
+      <div class="note">computed on Lasna from mirrored reserves</div>
+    </div>
+    <div class="card">
+      <div class="label">End-to-end latency</div>
+      <div class="value"><span id="latency">—</span><span class="unit">s</span></div>
+      <div class="note">origin event → callback</div>
+      <div class="bar"><i id="latencyBar" style="width:0%"></i></div>
+    </div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <div class="label">Position &amp; rule (guard on Base Sepolia)</div>
+      <table style="margin-top:12px">
+        <tr><th>Escrow</th><td class="mono" id="escrow">—</td></tr>
+        <tr><th>Free balance</th><td class="mono" id="free">—</td></tr>
+        <tr><th>Stop price</th><td class="mono" id="stopPrice">—</td></tr>
+        <tr><th>Rule status</th><td><span id="ruleState" class="state s-none">—</span></td></tr>
+        <tr><th>Execution venue</th><td class="mono" id="execPool">—</td></tr>
+      </table>
+      <div class="note" id="guardNote">The guard only acts on a call from the callback proxy whose injected sender is the reactive contract.</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Armed rules mirrored on Lasna</div>
+      <table style="margin-top:12px">
+        <thead><tr><th>User</th><th>Amount</th><th>Stop</th><th>State</th></tr></thead>
+        <tbody id="ruleRows"><tr><td colspan="4" class="note">—</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">The loop</div>
+      <div class="loop" style="margin-top:14px">
+        <div class="hop">
+          <div class="chain">1 · Base Sepolia · 84532</div>
+          <div class="what">A trade moves ALPHA's price</div>
+          <div id="hop1" class="ms">tx —</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="hop">
+          <div class="chain">2 · Reactive Lasna · 5318007</div>
+          <div class="what">react() mirrors, prices, decides</div>
+          <div id="hop2" class="ms">tx —</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="hop">
+          <div class="chain">3 · Base Sepolia · 84532</div>
+          <div class="what">guard.protect() exits the position</div>
+          <div id="hop3" class="ms">tx —</div>
+        </div>
+      </div>
+      <div class="note" id="loopNote">Run <span class="mono">python3 ops/latency.py</span> to record a fresh loop into evidence.json.</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    Reads straight from public RPCs; no backend, no API key. Contracts, addresses and the recorded loop are in
+    <span class="mono">deployments.json</span> and <span class="mono">evidence.json</span>.
+    <span id="tick"></span>
+  </div>
+</div>
+
+<script>
+const SELECTORS = {
+  getReserves: "0x0902f1ac",
+  ruleOf: "0x05a11b37",
+  balance: "0xe3d670d7",
+  freeBalance: "0x95b881de",
+  venuesLength: "0x5797e61b",
+  venueAt: "0xc34dcf36",
+  rulesLength: "0x0b5850a8",
+  ruleAt: "0x63a6fef6",
+  currentTriggerPrice: "0x187a5df8",
+  fires: "0xafa5088f",
+  lastTriggerPrice: "0xfcfeb11c",
+  lastFireAt: "0xaaf154b9",
+  lastMinOut: "0x19305fd1",
+  execPool: "0x7678f330",
+  guard: "0x7ceab3b1",
+  paused: "0x5c975abb",
+};
+
+const RPC = {
+  base: "https://sepolia.base.org",
+  eth: "https://ethereum-sepolia-rpc.publicnode.com",
+  lasna: "https://lasna-rpc.rnk.dev/",
+};
+
+let D = null;
+
+async function boot() {
+  if (window.DEPLOYMENTS) { D = window.DEPLOYMENTS; }
+  else {
+    try { D = await (await fetch("../deployments.json")).json(); }
+    catch (e) { D = await (await fetch("./deployments.json")).json(); }
+  }
+  await refresh();
+  setInterval(refresh, 10000);
+}
+
+function pad(hex) { return hex.replace(/^0x/, "").padStart(64, "0"); }
+
+async function call(chain, to, data) {
+  const res = await fetch(RPC[chain], {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
+  });
+  const json = await res.json();
+  if (json.error) throw new Error(json.error.message);
+  return json.result;
+}
+
+function words(hex) {
+  const clean = hex.replace(/^0x/, "");
+  const out = [];
+  for (let i = 0; i < clean.length; i += 64) out.push(clean.slice(i, i + 64));
+  return out;
+}
+const toBig = (w) => (w ? BigInt("0x" + w) : 0n);
+function fmt18(v, digits = 2) {
+  const s = Number(v) / 1e18;
+  return s.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+function fmt6(v, digits = 2) {
+  const s = Number(v) / 1e6;
+  return s.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+const short = (a) => (a ? a.slice(0, 6) + "…" + a.slice(-4) : "—");
+const STATE = ["None", "Armed", "Pending", "Done", "Failed"];
+const STATE_CLASS = ["s-none", "s-armed", "s-pending", "s-done", "s-failed"];
+
+async function refresh() {
+  try {
+    const [alphaRes, betaRes] = await Promise.all([
+      call("base", D.alpha_pool, SELECTORS.getReserves),
+      call("base", D.beta_pool, SELECTORS.getReserves),
+    ]);
+    const a = words(alphaRes), b = words(betaRes);
+    const aUsdc = toBig(a[0]), aWeth = toBig(a[1]);
+    const bUsdc = toBig(b[0]), bWeth = toBig(b[1]);
+    const aPrice = (aUsdc * 10n ** 12n * 10n ** 18n) / (aWeth || 1n);
+    const bPrice = (bUsdc * 10n ** 12n * 10n ** 18n) / (bWeth || 1n);
+    document.getElementById("alphaPrice").textContent = fmt18(aPrice);
+    document.getElementById("betaPrice").textContent = fmt18(bPrice);
+    document.getElementById("alphaReserves").textContent =
+      `reserves ${fmt6(aUsdc)} mUSDC · ${fmt18(aWeth)} mWETH`;
+    document.getElementById("betaReserves").textContent =
+      `reserves ${fmt6(bUsdc)} mUSDC · ${fmt18(bWeth)} mWETH`;
+
+    const trigger = await call("lasna", D.reactive, SELECTORS.currentTriggerPrice);
+    document.getElementById("triggerPrice").textContent = fmt18(toBig(words(trigger)[0]));
+
+    const [ruleCount, fires, minOut, lastFireAt, execPoolHex] = await Promise.all([
+      call("lasna", D.reactive, SELECTORS.rulesLength),
+      call("lasna", D.reactive, SELECTORS.fires),
+      call("lasna", D.reactive, SELECTORS.lastMinOut),
+      call("lasna", D.reactive, SELECTORS.lastFireAt),
+      call("lasna", D.reactive, SELECTORS.execPool),
+    ]);
+    const ruleN = Number(toBig(words(ruleCount)[0]));
+    document.getElementById("rulesTotal").textContent = ruleN;
+    document.getElementById("fires").textContent = Number(toBig(words(fires)[0]));
+    document.getElementById("lastMinOut").textContent = fmt6(toBig(words(minOut)[0]));
+    const fireTs = Number(toBig(words(lastFireAt)[0]));
+    document.getElementById("lastFire").textContent = fireTs
+      ? "last " + new Date(fireTs * 1000).toLocaleString()
+      : "no protection fired yet";
+    document.getElementById("execPool").textContent = "0x" + words(execPoolHex)[0].slice(24);
+
+    const rows = [];
+    let armed = 0;
+    for (let i = 0; i < ruleN; i++) {
+      const raw = await call("lasna", D.reactive, SELECTORS.ruleAt + pad("0x" + i.toString(16)));
+      const w = words(raw);
+      const user = "0x" + w[0].slice(24);
+      const amount = toBig(w[1]);
+      const stop = toBig(w[2]);
+      const state = Number(toBig(w[3]));
+      if (state === 1) armed += 1;
+      rows.push(`<tr><td class="mono">${short(user)}</td><td class="mono">${fmt18(amount)} mWETH</td>
+        <td class="mono">${fmt18(stop)}</td><td><span class="state ${STATE_CLASS[state]}">${STATE[state]}</span></td></tr>`);
+    }
+    document.getElementById("rulesArmed").textContent = armed;
+    document.getElementById("ruleRows").innerHTML = rows.join("") ||
+      `<tr><td colspan="4" class="note">no rule mirrored yet</td></tr>`;
+
+    const user = "0x" + "0".repeat(24) + D.user.replace(/^0x/, "").toLowerCase();
+    const [escrow, free, rule] = await Promise.all([
+      call("base", D.guard, SELECTORS.balance + pad(user)),
+      call("base", D.guard, SELECTORS.freeBalance + pad(user)),
+      call("base", D.guard, SELECTORS.ruleOf + pad(user)),
+    ]);
+    const rw = words(rule);
+    const stopPrice = toBig(rw[1]);
+    const active = toBig(rw[2]) === 1n;
+    const executed = toBig(rw[3]) === 1n;
+    document.getElementById("escrow").textContent = fmt18(toBig(words(escrow)[0])) + " mWETH";
+    document.getElementById("free").textContent = fmt18(toBig(words(free)[0])) + " mWETH";
+    document.getElementById("stopPrice").textContent = stopPrice ? fmt18(stopPrice) : "—";
+    const badge = document.getElementById("ruleState");
+    const state = active ? 1 : executed ? 3 : 0;
+    badge.className = "state " + STATE_CLASS[state];
+    badge.textContent = active ? "ARMED" : executed ? "EXECUTED" : "IDLE";
+
+    const paused = await call("lasna", D.reactive, SELECTORS.paused);
+    const status = document.getElementById("status");
+    const isPaused = toBig(words(paused)[0]) === 1n;
+    status.className = "pill" + (isPaused ? "" : " live");
+    status.innerHTML = `<span class="dot" style="background:${isPaused ? "#ff7a8a" : "#7ef0b3"}"></span>` +
+      (isPaused ? "PAUSED" : "LIVE · subscribed to 8 logs");
+
+    await loadEvidence();
+    document.getElementById("tick").textContent = "· updated " + new Date().toLocaleTimeString();
+  } catch (error) {
+    document.getElementById("status").className = "pill";
+    document.getElementById("status").textContent = "RPC error: " + error.message;
+  }
+}
+
+async function loadEvidence() {
+  try {
+    let evidence = window.EVIDENCE;
+    if (!evidence) evidence = await (await fetch("../evidence.json")).json();
+    const last = evidence[evidence.length - 1];
+    if (!last) return;
+    const ms = last.latencyMs;
+    document.getElementById("latency").textContent = (ms.originToCallback / 1000).toFixed(2);
+    document.getElementById("latencyBar").style.width =
+      Math.min(100, (ms.originToCallback / 10000) * 100) + "%";
+    document.getElementById("hop1").innerHTML =
+      `<a href="${last.origin.explorer}" target="_blank">${short(last.origin.tx)}</a> · block ${last.origin.block}`;
+    document.getElementById("hop2").innerHTML =
+      `<a href="${last.reactive.explorer}" target="_blank">${short(last.reactive.tx)}</a> · +${ms.originToReactive} ms`;
+    document.getElementById("hop3").innerHTML =
+      `<a href="${last.callback.explorer}" target="_blank">${short(last.callback.tx)}</a> · +${ms.originToCallback} ms`;
+    document.getElementById("loopNote").textContent =
+      `Recorded ${new Date(last.recordedAt * 1000).toLocaleString()}: origin event → reactive ${ms.originToReactive} ms, reactive → callback ${ms.reactiveToCallback} ms.`;
+  } catch (error) { /* evidence.json is optional */ }
+}
+
+boot();
+</script>
+</body>
+</html>

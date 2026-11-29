@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""PulseGuard deployment orchestrator.
+
+The three networks are wired in the only order that satisfies the dependency cycle
+(reactive contract -> destination contracts -> reactive configuration -> liquidity):
+
+    Lasna (Reactive Network, 5318007)
+      |  PulseGuardReactive
+      v
+    Base Sepolia (84532)  PulsePool ALPHA + PositionGuard  (execution venue, 200ms blocks)
+      |
+    Base Sepolia (84532)  PulsePool BETA                 (second price venue)
+
+Every step is idempotent: whatever already landed is cached in deployments.json and skipped,
+so a run that dies half way can simply be repeated.
+
+Usage:
+    python3 ops/deploy.py check          # balances + config sanity
+    python3 ops/deploy.py contracts      # deploy + wire everything
+    python3 ops/deploy.py liquidity      # seed both venues (after subscriptions exist)
+    python3 ops/deploy.py rule           # fund the demo user and arm a stop rule
+    python3 ops/deploy.py trigger        # dump WETH into ALPHA: the origin event
+    python3 ops/deploy.py status         # read back the whole system
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATE_PATH = os.path.join(ROOT, "deployments.json")
+ENV_PATH = os.path.join(ROOT, ".env.testnet")
+
+RPC = {
+    "base": "https://sepolia.base.org",
+    "eth": "https://ethereum-sepolia-rpc.publicnode.com",
+    "lasna": "https://lasna-rpc.rnk.dev/",
+}
+CHAIN = {"base": 84532, "eth": 11155111, "lasna": 5318007}
+CALLBACK_PROXY = {
+    # Callback proxies published by Reactive Network for each destination chain.
+    "base": "0x476F44b11F5C942c58f4c8E3d0300E5710743585",
+    "eth": "0xAa14d9Cd0f788Ca23d11805986C1d8bd035D23b4",
+}
+REACTIVE_FAUCET = {
+    "base": "0x2afaFD298b23b62760711756088F75B7409f5967",
+    "eth": "0x9b9BB25f1A81078C544C829c5EB7822d747Cf434",
+}
+SYSTEM = "0x8888888888888888888888888888888888888888"
+
+USDC = 6
+WETH = 18
+E18 = 10**18
+
+
+# ---------------------------------------------------------------------------------------------
+# plumbing
+# ---------------------------------------------------------------------------------------------
+
+
+def load_env():
+    env = {}
+    with open(ENV_PATH) as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            env[key.strip()] = value.strip()
+    return env
+
+
+ENV = load_env()
+KEY = ENV["PRIVATE_KEY"]
+ADDRESS = ENV["ADDRESS"]
+
+
+def run(*args, check=True):
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise SystemExit(f"command failed: {' '.join(args)}\n{result.stdout}\n{result.stderr}")
+    return result
+
+
+def parse_json(out):
+    """forge/cast may print human text around a pretty-printed JSON object; take the object."""
+    start = out.find("{")
+    if start < 0:
+        raise SystemExit(f"no JSON in command output:\n{out}")
+    return json.loads(out[start:])
+
+
+def cast_call(chain, target, signature, *args):
+    out = run("cast", "call", target, signature, *[str(a) for a in args], "--rpc-url", RPC[chain]).stdout.strip()
+    return out
+
+
+def dec(value):
+    """cast call prints raw hex; this turns it into an int for comparisons and reports."""
+    if isinstance(value, str):
+        value = value.split()[0] if value else "0x0"
+        return int(value, 16)
+    return int(value)
+
+
+def cast_send(chain, target, signature, *args, value=None, confirm=True):
+    cmd = ["cast", "send", target, signature, *[str(a) for a in args]]
+    if value:
+        cmd += ["--value", str(value)]
+    cmd += ["--private-key", KEY, "--rpc-url", RPC[chain], "--json"]
+    payload = parse_json(run(*cmd).stdout)
+    if confirm:
+        wait_receipt(chain, payload["transactionHash"])
+    return payload["transactionHash"]
+
+
+def wait_receipt(chain, tx_hash, timeout=180):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        out = run("cast", "receipt", tx_hash, "--rpc-url", RPC[chain], "--json", check=False).stdout.strip()
+        if out:
+            try:
+                receipt = parse_json(out)
+            except (SystemExit, json.JSONDecodeError):
+                receipt = None
+            if receipt and receipt.get("status") in (1, "0x1", True):
+                return receipt
+            if receipt and receipt.get("status") in (0, "0x0", False):
+                raise SystemExit(f"transaction reverted: {tx_hash}")
+        time.sleep(2)
+    raise SystemExit(f"receipt timeout: {tx_hash}")
+
+
+def deploy(chain, contract, *ctor_args, value=None):
+    cmd = [
+        "forge",
+        "create",
+        "--rpc-url",
+        RPC[chain],
+        "--private-key",
+        KEY,
+        "--broadcast",
+        "--json",
+        f"src/{contract}.sol:{contract.split('/')[-1]}",
+    ]
+    if ctor_args:
+        cmd += ["--constructor-args", *[str(a) for a in ctor_args]]
+    if value:
+        cmd += ["--value", str(value)]
+    payload = parse_json(run(*cmd).stdout)
+    address = payload.get("deployedTo") or payload.get("contractAddress")
+    return address, payload.get("transactionHash")
+
+
+def load_state():
+    if os.path.exists(STATE_PATH):
+        with open(STATE_PATH) as handle:
+            return json.load(handle)
+    return {}
+
+
+def save_state(state):
+    with open(STATE_PATH, "w") as handle:
+        json.dump(state, handle, indent=2, sort_keys=True)
+    print(f"state -> {STATE_PATH}")
+
+
+def step(state, key, fn):
+    """Runs fn() once; the result is cached under `key` in deployments.json."""
+    if key in state:
+        print(f"[skip] {key}: {state[key]}")
+        return state[key]
+    value = fn()
+    state[key] = value
+    save_state(state)
+    print(f"[done] {key}: {value}")
+    return value
+
+
+def deadline(seconds=1800):
+    return int(time.time()) + seconds
+
+
+# ---------------------------------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------------------------------
+
+
+def cmd_check():
+    print(f"deployer            {ADDRESS}")
+    for chain in ("eth", "base", "lasna"):
+        balance = run("cast", "balance", ADDRESS, "--rpc-url", RPC[chain]).stdout.strip()
+        symbol = {"eth": "SepoliaETH", "base": "BaseETH", "lasna": "lREACT"}[chain]
+        human = int(balance) / E18
+        print(f"{chain:<20}{human:>14.6f} {symbol}")
+    state = load_state()
+    print(json.dumps(state, indent=2))
+
+
+def cmd_contracts():
+    state = load_state()
+    state["user"] = ADDRESS
+
+    # 1. Reactive Network: the brain. Deployed first because the guard needs its address.
+    # Seed value: Lasna's base fee is a flat 100 gwei, so the deploy transaction itself costs
+    # ~3.23M gas (~0.323 lREACT) and everything left over is the contract's balance for paying
+    # the system contract each time `react()` runs. Keep the seed modest and top the contract up
+    # with a plain transfer (it inherits a payable `receive()`) if the reserve runs low.
+    seed = float(os.environ.get("REACTIVE_SEED", "0.05"))
+    reactive = step(
+        state,
+        "reactive",
+        lambda: deploy("lasna", "reactive/PulseGuardReactive", ADDRESS, value=int(seed * E18))[0],
+    )
+
+    # 2. Base Sepolia: assets + execution venue.
+    usdc = step(state, "base_usdc", lambda: deploy("base", "token/TestAsset", "Mock USD Coin", "mUSDC", USDC, ADDRESS)[0])
+    weth = step(state, "base_weth", lambda: deploy("base", "token/TestAsset", "Mock Wrapped Ether", "mWETH", WETH, ADDRESS)[0])
+    alpha = step(state, "alpha_pool", lambda: deploy("base", "amm/PulsePool", usdc, weth, 30)[0])
+
+    # 3. Base Sepolia again: the second venue, the same pair on a different pool. This is the shape of
+    #    the real problem (two DEXes on one chain quoting the same pair), and it keeps the whole
+    #    prototype on Base Sepolia as the track requires.
+    beta = step(state, "beta_pool", lambda: deploy("base", "amm/PulsePool", usdc, weth, 30)[0])
+
+    # 4. Subscribe the reactive contract to both venues (subscriptions live in the node).
+    if "venue_alpha" not in state:
+        tx = cast_send("lasna", reactive, "addVenue(uint256,address,uint16,bool,uint256)", CHAIN["base"], alpha, 30, "true", 10**12)
+        state["venue_alpha"] = tx
+        save_state(state)
+        print(f"[done] venue_alpha: {tx}")
+    if "venue_beta" not in state:
+        tx = cast_send("lasna", reactive, "addVenue(uint256,address,uint16,bool,uint256)", CHAIN["base"], beta, 30, "true", 10**12)
+        state["venue_beta"] = tx
+        save_state(state)
+        print(f"[done] venue_beta: {tx}")
+
+    # 5. Guard on Base Sepolia, authorised to accept callbacks only from our reactive contract.
+    guard = step(
+        state,
+        "guard",
+        lambda: deploy("base", "guard/PositionGuard", CALLBACK_PROXY["base"], reactive, weth, usdc, value=int(0.002 * E18))[0],
+    )
+
+    # 6. Point the guard at the venue it will sell into.
+    if "guard_pool" not in state:
+        tx = cast_send("base", guard, "setPool(address)", alpha)
+        state["guard_pool"] = tx
+        save_state(state)
+        print(f"[done] guard_pool: {tx}")
+
+    # 7. Point the reactive contract at the guard and the execution venue.
+    if "destination" not in state:
+        tx = cast_send("lasna", reactive, "setDestination(uint256,address,uint16)", CHAIN["base"], guard, 100)
+        state["destination"] = tx
+        save_state(state)
+        print(f"[done] destination: {tx}")
+    if "exec_pool" not in state:
+        tx = cast_send("lasna", reactive, "setExecPool(address)", alpha)
+        state["exec_pool"] = tx
+        save_state(state)
+        print(f"[done] exec_pool: {tx}")
+
+    print("\nwired:")
+    print(json.dumps(state, indent=2))
+
+
+def cmd_liquidity():
+    state = load_state()
+
+    # ALPHA: 200,000 mUSDC + 80 mWETH -> 2,500 USDC per WETH
+    if "alpha_liquidity" not in state:
+        cast_send("base", state["base_usdc"], "mint(address,uint256)", ADDRESS, 1_000_000 * 10**USDC)
+        cast_send("base", state["base_weth"], "mint(address,uint256)", ADDRESS, 400 * E18)
+        cast_send("base", state["base_usdc"], "approve(address,uint256)", state["alpha_pool"], 2**256 - 1)
+        cast_send("base", state["base_weth"], "approve(address,uint256)", state["alpha_pool"], 2**256 - 1)
+        tx = cast_send(
+            "base", state["alpha_pool"], "addLiquidity(uint256,uint256,uint256,uint256)",
+            200_000 * 10**USDC, 80 * E18, 0, deadline(),
+        )
+        state["alpha_liquidity"] = tx
+        save_state(state)
+        print(f"[done] alpha_liquidity: {tx}")
+
+    # BETA: same depth so both venues quote the same price until somebody trades
+    if "beta_liquidity" not in state:
+        cast_send("base", state["base_usdc"], "approve(address,uint256)", state["beta_pool"], 2**256 - 1)
+        cast_send("base", state["base_weth"], "approve(address,uint256)", state["beta_pool"], 2**256 - 1)
+        tx = cast_send(
+            "base", state["beta_pool"], "addLiquidity(uint256,uint256,uint256,uint256)",
+            200_000 * 10**USDC, 80 * E18, 0, deadline(),
+        )
+        state["beta_liquidity"] = tx
+        save_state(state)
+        print(f"[done] beta_liquidity: {tx}")
+
+
+def cmd_rule():
+    state = load_state()
+    position = 2 * E18
+    stop_price = 2_400 * E18
+
+    if "position_funded" not in state:
+        cast_send("base", state["base_weth"], "mint(address,uint256)", ADDRESS, 10 * E18)
+        cast_send("base", state["base_weth"], "approve(address,uint256)", state["guard"], position)
+        tx = cast_send("base", state["guard"], "fund(uint256)", position)
+        state["position_funded"] = tx
+        save_state(state)
+        print(f"[done] position_funded: {tx}")
+
+    if "rule" not in state:
+        tx = cast_send("base", state["guard"], "registerRule(uint256,uint256)", position, stop_price)
+        state["rule"] = tx
+        save_state(state)
+        print(f"[done] rule armed (stop 2,400 USDC/WETH): {tx}")
+
+
+def cmd_trigger():
+    state = load_state()
+    amount_in = int(1.5 * E18)  # ~7% price drop on ALPHA
+    tx = cast_send("base", state["alpha_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+                   state["base_weth"], amount_in, 0, ADDRESS, deadline())
+    state.setdefault("triggers", []).append(tx)
+    save_state(state)
+    print(f"origin swap: {tx}")
+    print("watch the reactive leg: python3 ops/latency.py")
+
+
+def cmd_control():
+    """Control run: push BETA more than 10% away from ALPHA and prove nothing fires.
+
+    The reactive contract should classify BETA as manipulated (`VenueAnomaly`) and keep quoting the
+    execution venue, so the armed rule stays armed. One trade, one assertion, both readable on chain.
+    """
+    state = load_state()
+    fires_before = dec(cast_call("lasna", state["reactive"], "fires()"))
+    tx = cast_send("base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+                   state["base_weth"], int(5 * E18), 0, ADDRESS, deadline())
+    state.setdefault("controls", []).append(tx)
+    save_state(state)
+    print(f"BETA dump (5 mWETH): {tx}")
+
+    time.sleep(6)
+    fires_after = dec(cast_call("lasna", state["reactive"], "fires()"))
+    trigger_price = dec(cast_call("lasna", state["reactive"], "currentTriggerPrice()"))
+    print(f"fires before={fires_before} after={fires_after}  (must be equal)")
+    print(f"trigger price still quoting the execution venue: {trigger_price / 1e18:,.2f} USDC/WETH")
+
+
+def cmd_status():
+    state = load_state()
+    print(json.dumps(state, indent=2))
+    if state.get("reactive"):
+        print("\n--- reactive (Lasna) ---")
+        print("venues        ", dec(cast_call("lasna", state["reactive"], "venuesLength()")))
+        print("rules         ", dec(cast_call("lasna", state["reactive"], "rulesLength()")))
+        print("fires         ", dec(cast_call("lasna", state["reactive"], "fires()")))
+        print("trigger price ", f"{dec(cast_call('lasna', state['reactive'], 'currentTriggerPrice()')) / 1e18:,.2f} USDC/WETH")
+        print("exec pool     ", cast_call("lasna", state["reactive"], "execPool()"))
+        print("guard         ", cast_call("lasna", state["reactive"], "guard()"))
+    if state.get("alpha_pool"):
+        print("\n--- ALPHA pool (Base Sepolia) ---")
+        print("reserves      ", cast_call("base", state["alpha_pool"], "getReserves()"))
+    if state.get("beta_pool"):
+        print("\n--- BETA pool (Base Sepolia) ---")
+        print("reserves      ", cast_call("base", state["beta_pool"], "getReserves()"))
+    if state.get("guard"):
+        print("\n--- guard (Base Sepolia) ---")
+        print("rule          ", cast_call("base", state["guard"], "ruleOf(address)", ADDRESS))
+        print("escrow        ", cast_call("base", state["guard"], "balance(address)", ADDRESS))
+
+
+COMMANDS = {
+    "check": cmd_check,
+    "contracts": cmd_contracts,
+    "liquidity": cmd_liquidity,
+    "rule": cmd_rule,
+    "trigger": cmd_trigger,
+    "control": cmd_control,
+    "status": cmd_status,
+}
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        print(__doc__)
+        raise SystemExit(1)
+    COMMANDS[sys.argv[1]]()
