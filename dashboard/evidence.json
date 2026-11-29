@@ -90,5 +90,189 @@
       "blockMs": 200
     },
     "recordedAt": 1795963508
+  },
+  {
+    "loop": "origin event -> reactive -> callback",
+    "method": "The three transactions are tied together by content, not by proximity. The Lasna transaction must embed the origin transaction hash in its trigger payload; the Base transaction must carry the same protect(...) arguments the reactive contract asked for (destination guard, user, minOut, trigger price, rule nonce, attempt id, price-observation time, decision time, with the proxy filling in the sender), and its RuleProtected log must name that rule version and trigger price. Latency is the difference between the two Base block headers' own `timestampMs` fields, read from the node; the block distance is recorded beside it because individual hop durations are not observable from the two ledgers.",
+    "origin": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "tx": "0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2",
+      "block": 65349116,
+      "timestamp": 1795991692,
+      "timestampMs": 1795991692000,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2",
+      "gas": {
+        "gasUsed": 76171,
+        "status": 1,
+        "logs": 4
+      },
+      "amountIn": 914149666661802037,
+      "amountOut": 2251069298,
+      "poolReservesAfter": [
+        197741611268,
+        80975270789516789517
+      ]
+    },
+    "reactive": {
+      "chain": "Reactive Lasna",
+      "chainId": 5318007,
+      "contract": "0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539",
+      "tx": "0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e",
+      "block": 9569251,
+      "timestamp": 1795991691,
+      "explorer": "https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e",
+      "gas": {
+        "gasUsed": 227490,
+        "status": 1,
+        "logs": 3
+      },
+      "requested": {
+        "sender": "0x0000000000000000000000000000000000000000",
+        "user": "0x2546e40df0b3446b413c3f0af3e54941edda0640",
+        "minOut": 3549928671,
+        "triggerPrice": 2441999999999999999993,
+        "nonce": 1,
+        "attemptId": 1,
+        "observedAt": 1795991692,
+        "decidedAt": 1795991691
+      }
+    },
+    "callback": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "contract": "0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4",
+      "tx": "0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779",
+      "block": 65349122,
+      "timestamp": 1795991693,
+      "timestampMs": 1795991693200,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779",
+      "gas": {
+        "gasUsed": 207743,
+        "status": 1,
+        "logs": 6
+      },
+      "delivered": {
+        "sender": "0xc5f7bcdc23679eae68d3143d1bc804fd7856b539",
+        "user": "0x2546e40df0b3446b413c3f0af3e54941edda0640",
+        "minOut": 3549928671,
+        "triggerPrice": 2441999999999999999993,
+        "nonce": 1,
+        "attemptId": 1,
+        "observedAt": 1795991692,
+        "decidedAt": 1795991691
+      }
+    },
+    "guard": {
+      "user": "0x2546e40df0b3446b413c3f0af3e54941edda0640",
+      "requestedMinOut": 3549928671,
+      "effectiveMinOut": 3549928671,
+      "amountIn": 1500000000000000000,
+      "amountOut": 3585786537,
+      "triggerPrice": 2441999999999999999993,
+      "nonce": 1,
+      "attemptId": 1,
+      "attemptIdInCalldata": 1
+    },
+    "latencyMs": {
+      "measured": 1200,
+      "source": "Base Sepolia block header `timestampMs`, origin block to callback block",
+      "fromBlockDistance": 1200,
+      "blocks": 6,
+      "blockMs": 200
+    },
+    "recordedAt": 1795991703
+  },
+  {
+    "loop": "origin event -> reactive -> callback",
+    "method": "The three transactions are tied together by content, not by proximity. The Lasna transaction must embed the origin transaction hash in its trigger payload; the Base transaction must carry the same protect(...) arguments the reactive contract asked for (destination guard, user, minOut, trigger price, rule nonce, attempt id, price-observation time, decision time, with the proxy filling in the sender), and its RuleProtected log must name that rule version and trigger price. Latency is the difference between the two Base block headers' own `timestampMs` fields, read from the node; the block distance is recorded beside it because individual hop durations are not observable from the two ledgers.",
+    "origin": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "tx": "0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43",
+      "block": 65351928,
+      "timestamp": 1795992254,
+      "timestampMs": 1795992254400,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43",
+      "gas": {
+        "gasUsed": 76171,
+        "status": 1,
+        "logs": 4
+      },
+      "amountIn": 1485253369554139688,
+      "amountOut": 3577110664,
+      "poolReservesAfter": [
+        194903842448,
+        82168567642495784149
+      ]
+    },
+    "reactive": {
+      "chain": "Reactive Lasna",
+      "chainId": 5318007,
+      "contract": "0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539",
+      "tx": "0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189",
+      "block": 9569762,
+      "timestamp": 1795992253,
+      "explorer": "https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189",
+      "gas": {
+        "gasUsed": 227490,
+        "status": 1,
+        "logs": 3
+      },
+      "requested": {
+        "sender": "0x0000000000000000000000000000000000000000",
+        "user": "0x99b448c64a3b4e60e04e599f1c49aeead04407f5",
+        "minOut": 5680767587,
+        "triggerPrice": 2371999999999999999982,
+        "nonce": 1,
+        "attemptId": 1,
+        "observedAt": 1795992254,
+        "decidedAt": 1795992253
+      }
+    },
+    "callback": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "contract": "0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4",
+      "tx": "0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c",
+      "block": 65351932,
+      "timestamp": 1795992255,
+      "timestampMs": 1795992255200,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c",
+      "gas": {
+        "gasUsed": 207752,
+        "status": 1,
+        "logs": 6
+      },
+      "delivered": {
+        "sender": "0xc5f7bcdc23679eae68d3143d1bc804fd7856b539",
+        "user": "0x99b448c64a3b4e60e04e599f1c49aeead04407f5",
+        "minOut": 5680767587,
+        "triggerPrice": 2371999999999999999982,
+        "nonce": 1,
+        "attemptId": 1,
+        "observedAt": 1795992254,
+        "decidedAt": 1795992253
+      }
+    },
+    "guard": {
+      "user": "0x99b448c64a3b4e60e04e599f1c49aeead04407f5",
+      "requestedMinOut": 5680767587,
+      "effectiveMinOut": 5680767587,
+      "amountIn": 2500000000000000000,
+      "amountOut": 5738149078,
+      "triggerPrice": 2371999999999999999982,
+      "nonce": 1,
+      "attemptId": 1,
+      "attemptIdInCalldata": 1
+    },
+    "latencyMs": {
+      "measured": 800,
+      "source": "Base Sepolia block header `timestampMs`, origin block to callback block",
+      "fromBlockDistance": 800,
+      "blocks": 4,
+      "blockMs": 200
+    },
+    "recordedAt": 1795992265
   }
 ]

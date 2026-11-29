@@ -144,7 +144,7 @@
 
   <div class="grid g2">
     <div class="card">
-      <div class="label">Position &amp; rule (guard on Base Sepolia)</div>
+      <div class="label">Position &amp; rule · the first account (guard on Base Sepolia)</div>
       <table style="margin-top:12px">
         <tr><th>Escrow</th><td class="mono" id="escrow">—</td></tr>
         <tr><th>Free balance</th><td class="mono" id="free">—</td></tr>
@@ -195,9 +195,29 @@
     </div>
   </div>
 
+  <div class="grid">
+    <div class="card" id="runsCard">
+      <div class="label">Every rule on this deployment — the record, not a headline</div>
+      <div class="note" id="runsSummary" style="margin-top:8px">loading runs.json …</div>
+      <table style="margin-top:12px" id="runsTable">
+        <thead>
+          <tr><th>Rule</th><th>Account</th><th>Stop</th><th>Size</th><th>Outcome</th>
+              <th>Origin · Base Sepolia</th><th>Decision · Lasna</th><th>Callback · Base Sepolia</th></tr>
+        </thead>
+        <tbody id="runRows"><tr><td colspan="8" class="note">—</td></tr></tbody>
+      </table>
+      <div class="note" id="runsNote">
+        Each hash is re-read from the node before it is published (<span class="mono">python3 ops/run_record.py</span>):
+        the origin trade must be a <span class="mono">Swap</span> from the execution venue, the Lasna transaction must
+        embed that origin hash, and the Base transaction must carry the guard's own event for that rule version.
+      </div>
+    </div>
+  </div>
+
   <div class="foot">
-    Reads straight from public RPCs; no backend, no API key. Contracts, addresses and the recorded loop are in
-    <span class="mono">deployments.json</span> and <span class="mono">evidence.json</span>.
+    Reads straight from public RPCs; no backend, no API key. Contracts and addresses are in
+    <span class="mono">deployments.json</span>, the loops in <span class="mono">evidence.json</span> and the
+    per-rule record in <span class="mono">runs.json</span>.
     <span id="tick"></span>
   </div>
 </div>
@@ -391,6 +411,7 @@ async function refresh() {
       (isPaused ? "PAUSED" : "LIVE · 13 subscriptions across 10 event signatures");
 
     await loadEvidence();
+    await loadRuns();
     document.getElementById("tick").textContent = "· updated " + new Date().toLocaleTimeString();
   } catch (error) {
     document.getElementById("status").className = "pill";
@@ -418,6 +439,45 @@ async function loadEvidence() {
     document.getElementById("loopNote").textContent =
       `Recorded ${new Date(last.recordedAt * 1000).toLocaleString()}: ${(measured / 1000).toFixed(2)} s from the trade to the payment — ${last.latencyMs.blocks} Base blocks, measured from the node's own block-header timestampMs fields. Individual hop durations are not observable from the two ledgers.`;
   } catch (error) { /* evidence.json is optional */ }
+}
+
+async function loadRuns() {
+  try {
+    let runs = window.RUNS;
+    if (!runs) runs = await (await fetch("./runs.json")).json();
+    const paid = runs.rules.filter((r) => r.kind === "protected");
+    const refused = runs.refusals || [];
+    const accounts = new Set(runs.rules.map((r) => r.user.toLowerCase()).concat(refused.map((r) => (r.user || "").toLowerCase())));
+    const total = paid.reduce((sum, r) => sum + Number(r.filledUsdc), 0);
+    document.getElementById("runsSummary").innerHTML =
+      `<b>${paid.length}</b> rules paid automatically · <b>${refused.length}</b> crossings refused (nothing sold) · ` +
+      `<b>${accounts.size}</b> accounts · <b>${(total / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 })} mUSDC</b> paid out in total · ` +
+      `every hash below re-read from the node, ${runs.problems && runs.problems.length ? "<span style='color:#ff7a8a'>one entry did not verify</span>" : "all verified"}`;
+
+    const link = (hash, explorer) => hash ? `<a href="${explorer}" target="_blank" class="mono">${short(hash)}</a>` : "—";
+    const rows = [];
+    for (const r of paid) {
+      const stop = r.stopSet ? fmt18(r.stopSet) : "—";
+      const size = fmt18(r.amountWeth) + " mWETH";
+      const out = `<span class="state s-done">PAID</span> ${fmt6(r.filledUsdc)} mUSDC` +
+        ` <span class="note">at ${fmt18(r.triggerPrice)} · ${(r.latencyMs / 1000).toFixed(2)} s</span>`;
+      rows.push(`<tr><td>${r.label || r.id}</td><td class="mono">${short(r.user)}</td><td class="mono">${stop}</td>` +
+        `<td class="mono">${size}</td><td>${out}</td>` +
+        `<td>${link(r.originTx, r.originExplorer)}</td><td>${link(r.reactiveTx, r.reactiveExplorer)}</td>` +
+        `<td>${link(r.callbackTx, r.callbackExplorer)}</td></tr>`);
+    }
+    for (const f of refused) {
+      const out = `<span class="state s-failed">REFUSED</span> · ${f.shortReason || f.reason}`;
+      rows.push(`<tr><td>${f.id}</td><td class="mono">${short(f.user)}</td>` +
+        `<td class="mono">${f.stop ? fmt18(f.stop) : "—"}</td>` +
+        `<td class="mono">${f.amountWeth ? fmt18(f.amountWeth) + " mWETH" : "—"}</td><td>${out}</td>` +
+        `<td>${link(f.originTx, f.originExplorer)}</td><td>${link(f.reactiveTx, f.reactiveExplorer)}</td>` +
+        `<td>${link(f.callbackTx, f.callbackExplorer) || "—"}</td></tr>`);
+    }
+    document.getElementById("runRows").innerHTML = rows.join("");
+  } catch (error) {
+    document.getElementById("runsSummary").textContent = "runs.json could not be read: " + error.message;
+  }
 }
 
 boot();

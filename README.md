@@ -54,49 +54,58 @@ BETA pool: second venue     ─log─▶  requires another venue to agree,      
 ```
 
 <!-- run:status:begin -->
-## Status — the recorded run (2026-11-29 22:45:00 HKT)
+## Status — the recorded runs on this deployment (4 rules, 5 crossings)
 
 | | |
 | --- | --- |
-| Deployment | 0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539 (Lasna) ⇄ 0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4 (Base Sepolia); every address is in §3 |
-| Rule v1 armed | 22:43:28 HKT (Base block 65207698): 2 mWETH escrowed, stop 2,400, tolerance 150 bps, absolute floor 4,280.12 mUSDC |
-| Origin event | a 3 mWETH sell into ALPHA takes its own quote to 2,322.41 USDC/WETH, under the 2,400 stop; BETA stays at the market and its fresh quote corroborates the move |
-| Reactive decision | Lasna mirrors the new reserves, requires BETA's fresh quote to be inside 10%, computes `minOut` 4,477.05 mUSDC and requests the callback |
-| Callback | the proxy delivers `protect()`; the guard re-reads the venue on Base Sepolia, sells the escrowed 2 mWETH for **4,522.27 mUSDC** and pays the owner |
-| Full loop | **1.00 s** from the trade to the payment: Base blocks 65208154 → 65208159, 5 200 ms blocks; the node's own headers read `timestampMs` 1795963499600 → 1795963500600 |
-| Control run | ALPHA pushed to 2,199.39, 13.7% of its own price away from BETA and below the 2,400 stop, while the guard's own floors would still have allowed the fill (4,285.41 ≥ 4,280.12 mUSDC) → no callback, `VenueAnomaly` on Lasna, nothing sold, rule still armed; ALPHA bought back |
+| Deployment | `0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539` (Reactive Lasna) ⇄ `0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4` (Base Sepolia); every address is in §3 |
+| Rules armed on it | **4 rules across 4 accounts** — stops 2,400 / 2,450 / 2,380 mUSDC/WETH, tolerances 150 / 200 / 250 bps. The guard keeps one live rule per account, so this is four accounts, not one rule armed four times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
+| Automatic payments | **3** — 4,522.27 mUSDC · 3,585.79 mUSDC · 5,738.15 mUSDC, **13,846.21 mUSDC in total**, each paid to its own owner |
+| End-to-end latency | **1.00 s / 1.20 s / 0.80 s** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
+| Refusals | **2** — control-single-venue · v4-floor-refusal; nothing was sold in either, and both are on chain |
 | Tests | **147 passing** / 0 failing (`forge test`), including the adversarial ones |
 <!-- run:status:end -->
 
 The same loop was measured on the two earlier deployments too: six Base blocks, **1.20 s** (`docs/run4/`'s
-predecessor, `docs/run3/`) and five blocks, **1.00 s** (`docs/run4/`). Three deployments, three automatic
-payments, 1.20 s, 1.00 s and 1.00 s again - and the oldest one needed no owner retry once its callback gas limit
-was 400,000. This run is the first one whose corroboration rule is a real quorum (see §6) and the first whose
-control was built so that the guard's own floors would have allowed the fill it refused.
+predecessor, `docs/run3/`) and five blocks, **1.00 s** (`docs/run4/`). Five automatic payments across three
+deployments - 1.20 s, 1.00 s, then 1.00 s, 1.20 s and 0.80 s on this one - and the oldest deployment needed no
+owner retry once its callback gas limit was 400,000. This deployment is the first one whose corroboration rule
+is a real quorum (see §6), the first whose control was built so that the guard's own floors would have allowed
+the fill it refused, and the first that carries a refusal the guard itself issued (`BELOW_USER_FLOOR`) instead
+of a crossing that was never acted on.
 
 <!-- run:outcomes:begin -->
 ### Every outcome on this deployment
 
-Judge-facing history, because a headline number is only worth what its deployment's record is worth. This
-deployment armed exactly one rule; there is nothing cancelled, retried or hidden behind it.
+Judge-facing history, because a headline number is only worth what its deployment's record is worth. Four
+accounts armed four different rules against one guard and one reactive contract; three crossings were paid
+automatically and two were refused on chain without selling anything. Nothing here is a re-deployment dressed
+up as a repeat.
 
-| Rule | Armed | Crossing | Outcome |
-| --- | --- | --- | --- |
-| v1 | 22:43:28 HKT, stop 2,400, tolerance 150 bps, absolute floor 4,280.12 mUSDC | ALPHA dislocated to 2,199.39 at 22:44:00 HKT (rule armed throughout) | **no callback**, `VenueAnomaly` on Lasna, `fires()` 0 → 0; ALPHA restored at 22:44:17 HKT |
-| v1 | — | 2,322.41, Base block 65208154 at 22:44:59 HKT | **paid automatically** at 22:45:00.600 HKT (block 65208159), 1.00 s later, 400,000 callback gas, no owner retry |
+| Rule | Account | Stop | Size (mWETH) | Tolerance | Crossing | Origin · Base Sepolia | Decision · Lasna | Payment · Base Sepolia |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v1-first-rule | `0xe924…6842` | 2,400 | 2.00 | 150 bps | **paid 4,522.27 mUSDC** at 2,322.41, 1.00 s | [`0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291`](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) | [`0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36`](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) | [`0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786`](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) |
+| v2-warm-market | `0x2546…0640` | 2,450 | 1.50 | 200 bps | **paid 3,585.79 mUSDC** at 2,442.00, 1.20 s | [`0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2`](https://base-sepolia.blockscout.com/tx/0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2) | [`0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e`](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) | [`0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779`](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) |
+| v3-deeper-crash | `0x99b4…07f5` | 2,380 | 2.50 | 250 bps | **paid 5,738.15 mUSDC** at 2,372.00, 0.80 s | [`0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43`](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) | [`0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189`](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) | [`0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c`](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) |
+| control-single-venue | `0xe924…6842` | — | — | — | **refused** — the execution venue was pushed out of the corroboration band; nothing sold | [`0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646`](https://base-sepolia.blockscout.com/tx/0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646) | [`0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7`](https://lasna.reactscan.net/tx/0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7) | — |
+| v4-floor-refusal | `0x8aB7…4AA1` | 2,400 | 2.50 | 250 bps | **refused** — BELOW_USER_FLOOR; nothing sold | [`0x90349f34e44a7dd96b12de81b9aeca8b008e4e1c74aa9e70104243163c4700cb`](https://base-sepolia.blockscout.com/tx/0x90349f34e44a7dd96b12de81b9aeca8b008e4e1c74aa9e70104243163c4700cb) | [`0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5`](https://lasna.reactscan.net/tx/0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5) | [`0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5`](https://base-sepolia.blockscout.com/tx/0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5) |
 
-That is the whole story of this deployment: one rule, one automatic payment, one control that refused to act
-although it could have paid. The previous deployment's messier history (a cancelled rule, and a rule that paid
-only after five owner retries because the callback gas limit was still the 300,000 default) is kept in
-`docs/run3/`, not quietly deleted - and the fact that it is *not* the run above is the point of a fresh
-deployment.
+The two refusals are the design's two different ways of saying no, and they are deliberately not the same
+event. The **control** crossing is withheld *before* any callback: the execution venue is pushed out of the
+corroboration band, so the mirror reports `VenueAnomaly` and asks Base for nothing - a single venue's price is
+not a market. The **v4** crossing does reach the guard, and the guard refuses it itself (`BELOW_USER_FLOOR`):
+the venue genuinely crashed, but it pays less than the floor that rule's owner wrote down, so nothing is sold,
+the stop stays armed, and its owner cancels it afterwards. `ops/run_record.py` re-reads every hash above from
+the node and checks the event each row rests on before this table is printed.
 <!-- run:outcomes:end -->
 
 The history behind that table is the guard's own event log on Base Sepolia
 ([`PositionGuard` events](https://base-sepolia.blockscout.com/address/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4?tab=logs))
 and the reactive contract's log on Lasna
 ([`PulseGuardReactive` events](https://lasna.reactscan.net/address/0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539)):
-`RuleRegistered` → `RuleProtected` is the whole life of the rule, and nothing else appears.
+`RuleRegistered` → `RuleProtected` is the whole life of a rule that fires; the two refusals in the table add
+`RuleAttemptRefused` and `RuleCancelled`, and the control's `VenueAnomaly` sits on Lasna. Those are exactly the
+events that should appear, and nothing else does.
 
 ### What went wrong during this run (and is in the record)
 
@@ -113,9 +122,16 @@ consequences are visible and stated here rather than hidden:
   needs about 0.25 more: every log the network delivers is billed, and ordinary pool activity is enough to spend
   a shared balance.
 
-This is an operational cost of Reactive, not a hidden retry: the payment above is the first and only protection
-callback in the record, and no owner transaction touches the rule after the trade. A re-run would deposit before
-the control, which is what `ops/deploy.py fund` is for.
+This is an operational cost of Reactive, not a hidden retry: no owner transaction touches any rule after its
+trade, and the payment above is the first protection callback in the record. A re-run would deposit before the
+control, which is what `ops/deploy.py fund` is for.
+
+The two rules recorded on 2026-11-30 ran into the same cost and are stated the same way: the second one exhausted
+the 0.1698 lREACT the contract held (leaving 0.0136 lREACT of debt, which stops `react()` on the network), so the
+contract was topped up twice - 0.06 lREACT from the deployment wallet and 0.42 lREACT bought through the official
+faucet at 1 ETH → 100 lREACT. A full loop costs about 0.10–0.15 lREACT because every log the venue emits is
+delivered and billed, and each protected rule needs a registration log, the venue's own `Swap`/`Sync` pair, the
+decision and the guard's answer. That is the honest price of keeping the decisions on a shared reactive chain.
 
 Every hash below is on a public explorer, and `ops/latency.py` re-derives the three of them from the chain: it
 finds the Lasna transaction by the origin hash embedded in its payload, and the callback by the exact
@@ -224,24 +240,23 @@ Two kinds of "no", and they are different:
 <!-- run:addresses:end -->
 
 <!-- run:loop:begin -->
-## 4. The loop that was recorded
+## 4. The loops that were recorded
 
-| Leg | Transaction | What it shows |
-| --- | --- | --- |
-| Origin event | [`0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291`](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) | `swapExactIn` on ALPHA: 3 mWETH sold, the venue's quote moves to 2,322.41 |
-| Reactive | [`0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36`](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) | the Lasna transaction that consumed that log (its input embeds the origin hash), mirrored the reserves, required BETA's fresh quote to corroborate, computed `minOut` 4,477.05 and requested the callback |
-| Callback | [`0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786`](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) | `deliverCallback` → `protect()`: the guard verifies both sides, sells 2 mWETH, pays **4,522.27 mUSDC** to the owner |
+Each row below is three transactions tied together by content, not by proximity: the Lasna transaction embeds
+the origin transaction's hash in the trigger it was given, and the Base transaction carries the exact
+`protect(...)` arguments Lasna asked for (user, `minOut`, trigger price, rule nonce, attempt id, the price's
+observation time and the decision time). Latency is the difference between the two Base block headers' own
+`timestampMs` fields.
 
-The control run's dislocation and the `VenueAnomaly` it produced are in `deployments.json` (`controlRuns`) and
-are checked by `ops/verify_chain.py` too: the anomaly transaction
-`0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7` embeds the control trade, contains no
-`ProtectionRequested`, and the rule stayed armed through it. At that price the pool would have paid
-4,285.41 mUSDC against the owner's floor of
-4,280.12, so the only thing that withheld the sale was corroboration.
+| Rule | Origin · Base Sepolia | Decision · Lasna | Payment · Base Sepolia | End to end |
+| --- | --- | --- | --- | --- |
+| v1-first-rule | [`0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291`](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) (block 65208154) | [`0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36`](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) (block 9543237) | [`0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786`](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) (block 65208159) | 1.00 s |
+| v2-warm-market | [`0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2`](https://base-sepolia.blockscout.com/tx/0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2) (block 65349116) | [`0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e`](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) (block 9569251) | [`0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779`](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) (block 65349122) | 1.20 s |
+| v3-deeper-crash | [`0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43`](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) (block 65351928) | [`0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189`](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) (block 9569762) | [`0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c`](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) (block 65351932) | 0.80 s |
 
-`evidence.json` holds the same record in machine-readable form: block numbers, the node's millisecond block
-stamps, gas per leg, the requested `protect(...)` arguments, the delivered ones, and the guard's decoded event
-(`amountIn`, `amountOut`, `triggerPrice`, `minOut`, `nonce`, `attemptId`).
+`evidence.json` holds the same loops in machine-readable form (block numbers, millisecond stamps, gas per leg,
+the requested and delivered arguments, and the guard's decoded event), and `runs.json` adds the two refusals
+with their own hashes.
 <!-- run:loop:end -->
 
 ## 5. Reproduce it

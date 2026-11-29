@@ -56,6 +56,23 @@
   "rule_min_out_absolute": 4280118056,
   "rule_slippage_bps": 150,
   "rule_stop_price": 2400000000000000000000,
+  "setup": [
+    {
+      "amountUsdc": 11703049604,
+      "step": "alpha rebalance",
+      "tx": "0xc9175fde375eba3909f9c69c32b9c67ec4b5bc865d54610d26f619f7864c81a3"
+    },
+    {
+      "amountUsdc": 4325128381,
+      "step": "alpha rebalance",
+      "tx": "0x36342a2f8eff218ae224791824aa7bb2caf5fe4e4ed0b750d9a4ff1ed5060f19"
+    },
+    {
+      "amountUsdc": 8938985806,
+      "step": "alpha rebalance",
+      "tx": "0x490979cfc6478b8d6d0b5a524c41221ebc874eaeb10c78c563c34b83a2bf8fc3"
+    }
+  ],
   "triggers": [
     "0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291"
   ],

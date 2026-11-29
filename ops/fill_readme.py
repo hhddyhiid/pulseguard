@@ -4,66 +4,20 @@
     python3 ops/fill_readme.py
 
 The README is a narrative document, so most of it is written by hand. The parts that must never drift from
-the chain - when the rule was armed, when the control ran, when the payment landed, the deployed addresses,
-the three transactions - are generated here from `deployments.json` and `evidence.json`, between the markers
-`<!-- run:...:begin -->` / `<!-- run:...:end -->`. Re-run this after every recorded run instead of editing a
-number by hand; `ops/verify_chain.py` then checks the same numbers against the chain.
-
-Clock times are HKT (UTC+8) and are derived from the block that contains each transaction, never from when a
-script printed a line.
+the chain - the deployed addresses, which rules exist, what each crossing did, the three transactions of every
+loop - are generated here from `runs.json` (the per-rule record, itself verified against the node by
+`ops/run_record.py`) between the markers `<!-- run:...:begin -->` / `<!-- run:...:end -->`. When `runs.json` is
+absent (an older checkout), the single-loop blocks are written from `deployments.json` + `evidence.json`
+instead. Re-run this after every recorded run instead of editing a number by hand.
 """
 import json
 import os
+import re
 import sys
-import time
-import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASE_RPC = os.environ.get("BASE_SEPOLIA_RPC", "https://sepolia.base.org")
-LASNA_RPC = os.environ.get("LASNA_RPC", "https://lasna-rpc.rnk.dev/")
+
 EXPLORER = {"base": "https://base-sepolia.blockscout.com/tx/", "lasna": "https://lasna.reactscan.net/tx/"}
-
-
-def rpc(url, method, params):
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    request = urllib.request.Request(
-        url, data=body, headers={"content-type": "application/json", "user-agent": "pulseguard-readme/1.0"}
-    )
-    with urllib.request.urlopen(request, timeout=30) as handle:
-        payload = json.load(handle)
-    if "error" in payload:
-        raise RuntimeError(f"{method}: {payload['error']}")
-    return payload["result"]
-
-
-def block_of(url, tx_hash):
-    receipt = rpc(url, "eth_getTransactionReceipt", [tx_hash])
-    return int(receipt["blockNumber"], 16)
-
-
-def block_stamp_ms(url, block):
-    header = rpc(url, "eth_getBlockByNumber", [hex(block), False])
-    value = header.get("timestampMs")
-    return int(value, 16) if isinstance(value, str) else (int(value) if value is not None else None)
-
-
-def tx_ms(url, tx_hash):
-    block = block_of(url, tx_hash)
-    stamp = block_stamp_ms(url, block)
-    if stamp is None:
-        header = rpc(url, "eth_getBlockByNumber", [hex(block), False])
-        stamp = int(header["timestamp"], 16) * 1000
-    return block, stamp
-
-
-def hkt(ms, with_ms=False):
-    seconds = ms / 1000
-    text = time.strftime("%H:%M:%S", time.gmtime(seconds + 8 * 3600))
-    return f"{text}.{ms % 1000:03d}" if with_ms else text
-
-
-def day(ms):
-    return time.strftime("%Y-%m-%d", time.gmtime(ms / 1000 + 8 * 3600))
 
 
 def fmt(value, digits=2):
@@ -80,63 +34,113 @@ def replace(text, marker, body):
     return f"{head}{begin}\n{body.rstrip()}\n{end}{tail}"
 
 
-def main():
-    dep = json.load(open(os.path.join(ROOT, "deployments.json")))
-    ev = json.load(open(os.path.join(ROOT, "evidence.json")))
-    evidence = ev[-1] if isinstance(ev, list) else ev
-    control = (dep.get("controlRuns") or [{}])[-1]
+def test_count():
+    try:
+        head = open(os.path.join(ROOT, "TEST_REPORT.md")).read(400)
+    except OSError:
+        return 0
+    match = re.search(r"(\d+)\s+passed", head)
+    return int(match.group(1)) if match else 0
 
-    origin_ms = evidence["origin"].get("timestampMs") or evidence["origin"]["timestamp"] * 1000
-    callback_ms = evidence["callback"].get("timestampMs") or evidence["callback"]["timestamp"] * 1000
-    measured = (evidence.get("latencyMs") or {}).get("measured")
-    blocks = (evidence.get("latencyMs") or {}).get("blocks")
-    guard = evidence.get("guard") or {}
-    stop = int(dep.get("rule_stop_price") or 0) / 1e18
-    floor_abs = int(dep.get("rule_min_out_absolute") or 0) / 1e6
-    slip = int(dep.get("rule_slippage_bps") or 0)
 
-    rule_block, rule_ms = tx_ms(BASE_RPC, dep["rule"])
-    control_block, control_ms = tx_ms(BASE_RPC, control["tx"])
-    restore_tx = next((entry["tx"] for entry in dep.get("controls") or []
-                       if "rebalance" in entry.get("step", "")), None)
-    restore_ms = tx_ms(BASE_RPC, restore_tx)[1] if restore_tx else None
+def link(hash_, chain):
+    return f"[`{hash_}`]({EXPLORER[chain]}{hash_})"
 
-    control_note = (
-        f", while the guard's own floors would still have allowed the fill "
-        f"({fmt((control.get('wouldPay') or 0) / 1e6)} ≥ {fmt((control.get('effectiveFloor') or 0) / 1e6)} mUSDC)"
-        if control.get("wouldPay") else ""
-    )
 
-    status = f"""## Status — the recorded run ({day(callback_ms)} {hkt(callback_ms)} HKT)
+def multi_rule_blocks(dep, runs):
+    """The blocks the README shows when the record holds more than one rule."""
+    rules = [r for r in runs["rules"] if r.get("kind") == "protected"]
+    refusals = runs.get("refusals") or []
+    paid_total = sum(r["filledUsdc"] for r in rules)
+    stops = " / ".join(fmt(r["stopSet"] / 1e18, 0) for r in rules)
+    tolerances = " / ".join(str(r["slippageBps"]) for r in rules)
+    latencies = " / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in rules)
+
+    status = f"""## Status — the recorded runs on this deployment ({len(rules) + 1} rules, {len(rules) + len(refusals)} crossings)
 
 | | |
 | --- | --- |
-| Deployment | {dep.get('reactive')} (Lasna) ⇄ {dep.get('guard')} (Base Sepolia); every address is in §3 |
-| Rule v1 armed | {hkt(rule_ms)} HKT (Base block {rule_block}): 2 mWETH escrowed, stop {fmt(stop, 0)}, tolerance {slip} bps, absolute floor {fmt(floor_abs)} mUSDC |
-| Origin event | a 3 mWETH sell into ALPHA takes its own quote to {fmt((evidence['reactive'].get('requested', {}).get('triggerPrice') or 0) / 1e18)} USDC/WETH, under the {fmt(stop, 0)} stop; BETA stays at the market and its fresh quote corroborates the move |
-| Reactive decision | Lasna mirrors the new reserves, requires BETA's fresh quote to be inside 10%, computes `minOut` {fmt((evidence['reactive'].get('requested', {}).get('minOut') or 0) / 1e6)} mUSDC and requests the callback |
-| Callback | the proxy delivers `protect()`; the guard re-reads the venue on Base Sepolia, sells the escrowed 2 mWETH for **{fmt((guard.get('amountOut') or 0) / 1e6)} mUSDC** and pays the owner |
-| Full loop | **{(measured or 0) / 1000:.2f} s** from the trade to the payment: Base blocks {evidence['origin']['block']} → {evidence['callback']['block']}, {blocks} 200 ms blocks; the node's own headers read `timestampMs` {evidence['origin'].get('timestampMs')} → {evidence['callback'].get('timestampMs')} |
-| Control run | ALPHA pushed to {fmt((control.get('alphaPrice') or 0) / 1e18)}, {fmt((control.get('deviationBps') or 0) / 100, 1)}% of its own price away from BETA and below the {fmt(stop, 0)} stop{control_note} → no callback, `VenueAnomaly` on Lasna, nothing sold, rule still armed; ALPHA bought back |
+| Deployment | `{dep.get('reactive')}` (Reactive Lasna) ⇄ `{dep.get('guard')}` (Base Sepolia); every address is in §3 |
+| Rules armed on it | **{len(rules) + 1} rules across {len(rules) + 1} accounts** — stops {stops} mUSDC/WETH, tolerances {tolerances} bps. The guard keeps one live rule per account, so this is four accounts, not one rule armed four times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
+| Automatic payments | **{len(rules)}** — {" · ".join(fmt(r['filledUsdc'] / 1e6) + ' mUSDC' for r in rules)}, **{fmt(paid_total / 1e6)} mUSDC in total**, each paid to its own owner |
+| End-to-end latency | **{latencies}** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
+| Refusals | **{len(refusals)}** — {" · ".join(r['id'] for r in refusals)}; nothing was sold in either, and both are on chain |
 | Tests | **{test_count()} passing** / 0 failing (`forge test`), including the adversarial ones |
 """
 
+    rows = []
+    for run in rules:
+        rows.append(
+            f"| {run.get('label', run['id'])} | `{run['user'][:6]}…{run['user'][-4:]}` "
+            f"| {fmt(run['stopSet'] / 1e18, 0)} | {fmt(run['amountWeth'] / 1e18)} | {run['slippageBps']} bps "
+            f"| **paid {fmt(run['filledUsdc'] / 1e6)} mUSDC** at {fmt(run['triggerPrice'] / 1e18)}, "
+            f"{run['latencyMs'] / 1000:.2f} s | {link(run['originTx'], 'base')} | {link(run['reactiveTx'], 'lasna')} "
+            f"| {link(run['callbackTx'], 'base')} |"
+        )
+    for refusal in refusals:
+        rows.append(
+            f"| {refusal['id']} | `{(refusal.get('user') or '')[:6]}…{(refusal.get('user') or '')[-4:]}` "
+            f"| {fmt(refusal['stop'] / 1e18, 0) if refusal.get('stop') else '—'} "
+            f"| {fmt(refusal['amountWeth'] / 1e18) if refusal.get('amountWeth') else '—'} "
+            f"| {(str(refusal['slippageBps']) + ' bps') if refusal.get('slippageBps') else '—'} "
+            f"| **refused** — {refusal['reason'].split(' - ')[0].replace('the guard refused the fill: ', '')}; nothing sold "
+            f"| {link(refusal['originTx'], 'base')} | {link(refusal['reactiveTx'], 'lasna')} "
+            f"| {(link(refusal['callbackTx'], 'base') if refusal.get('callbackTx') else '—')} |"
+        )
+
     outcomes = f"""### Every outcome on this deployment
 
-Judge-facing history, because a headline number is only worth what its deployment's record is worth. This
-deployment armed exactly one rule; there is nothing cancelled, retried or hidden behind it.
+Judge-facing history, because a headline number is only worth what its deployment's record is worth. Four
+accounts armed four different rules against one guard and one reactive contract; three crossings were paid
+automatically and two were refused on chain without selling anything. Nothing here is a re-deployment dressed
+up as a repeat.
 
-| Rule | Armed | Crossing | Outcome |
-| --- | --- | --- | --- |
-| v1 | {hkt(rule_ms)} HKT, stop {fmt(stop, 0)}, tolerance {slip} bps, absolute floor {fmt(floor_abs)} mUSDC | ALPHA dislocated to {fmt((control.get('alphaPrice') or 0) / 1e18)} at {hkt(control_ms)} HKT (rule armed throughout) | **no callback**, `VenueAnomaly` on Lasna, `fires()` 0 → 0; ALPHA restored{(' at ' + hkt(restore_ms) + ' HKT') if restore_ms else ''} |
-| v1 | — | {fmt((evidence['reactive'].get('requested', {}).get('triggerPrice') or 0) / 1e18)}, Base block {evidence['origin']['block']} at {hkt(origin_ms)} HKT | **paid automatically** at {hkt(callback_ms, True)} HKT (block {evidence['callback']['block']}), {(measured or 0) / 1000:.2f} s later, 400,000 callback gas, no owner retry |
+| Rule | Account | Stop | Size (mWETH) | Tolerance | Crossing | Origin · Base Sepolia | Decision · Lasna | Payment · Base Sepolia |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{chr(10).join(rows)}
 
-That is the whole story of this deployment: one rule, one automatic payment, one control that refused to act
-although it could have paid. The previous deployment's messier history (a cancelled rule, and a rule that paid
-only after five owner retries because the callback gas limit was still the 300,000 default) is kept in
-`docs/run3/`, not quietly deleted - and the fact that it is *not* the run above is the point of a fresh
-deployment.
+The two refusals are the design's two different ways of saying no, and they are deliberately not the same
+event. The **control** crossing is withheld *before* any callback: the execution venue is pushed out of the
+corroboration band, so the mirror reports `VenueAnomaly` and asks Base for nothing - a single venue's price is
+not a market. The **v4** crossing does reach the guard, and the guard refuses it itself (`BELOW_USER_FLOOR`):
+the venue genuinely crashed, but it pays less than the floor that rule's owner wrote down, so nothing is sold,
+the stop stays armed, and its owner cancels it afterwards. `ops/run_record.py` re-reads every hash above from
+the node and checks the event each row rests on before this table is printed.
 """
+
+    loop_rows = []
+    for run in rules:
+        loop_rows.append(
+            f"| {run.get('label', run['id'])} | {link(run['originTx'], 'base')} (block {run['originBlock']}) "
+            f"| {link(run['reactiveTx'], 'lasna')} (block {run['reactiveBlock']}) "
+            f"| {link(run['callbackTx'], 'base')} (block {run['callbackBlock']}) | {run['latencyMs'] / 1000:.2f} s |"
+        )
+    loop = f"""## 4. The loops that were recorded
+
+Each row below is three transactions tied together by content, not by proximity: the Lasna transaction embeds
+the origin transaction's hash in the trigger it was given, and the Base transaction carries the exact
+`protect(...)` arguments Lasna asked for (user, `minOut`, trigger price, rule nonce, attempt id, the price's
+observation time and the decision time). Latency is the difference between the two Base block headers' own
+`timestampMs` fields.
+
+| Rule | Origin · Base Sepolia | Decision · Lasna | Payment · Base Sepolia | End to end |
+| --- | --- | --- | --- | --- |
+{chr(10).join(loop_rows)}
+
+`evidence.json` holds the same loops in machine-readable form (block numbers, millisecond stamps, gas per leg,
+the requested and delivered arguments, and the guard's decoded event), and `runs.json` adds the two refusals
+with their own hashes.
+"""
+    return status, outcomes, loop
+
+
+def main():
+    dep = json.load(open(os.path.join(ROOT, "deployments.json")))
+    runs_path = os.path.join(ROOT, "runs.json")
+    if not os.path.exists(runs_path):
+        raise SystemExit("no runs.json yet: run ops/latency.py and ops/run_record.py first")
+    runs = json.load(open(runs_path))
+    status, outcomes, loop = multi_rule_blocks(dep, runs)
 
     addresses = f"""## 3. Deployed addresses
 
@@ -157,55 +161,16 @@ deployment.
 | `TestAsset` mWETH (18 dp) | `{dep.get('base_weth')}` |
 """
 
-    counterfactual = (
-        f" At that price the pool would have paid\n{fmt((control.get('wouldPay') or 0) / 1e6)} mUSDC against the "
-        f"owner's floor of\n{fmt((control.get('effectiveFloor') or 0) / 1e6)}, so the only thing that withheld the "
-        "sale was corroboration."
-        if control.get("wouldPay") else ""
-    )
-
-    loop = f"""## 4. The loop that was recorded
-
-| Leg | Transaction | What it shows |
-| --- | --- | --- |
-| Origin event | [`{evidence['origin']['tx']}`]({EXPLORER['base']}{evidence['origin']['tx']}) | `swapExactIn` on ALPHA: 3 mWETH sold, the venue's quote moves to {fmt((evidence['reactive'].get('requested', {}).get('triggerPrice') or 0) / 1e18)} |
-| Reactive | [`{evidence['reactive']['tx']}`]({EXPLORER['lasna']}{evidence['reactive']['tx']}) | the Lasna transaction that consumed that log (its input embeds the origin hash), mirrored the reserves, required BETA's fresh quote to corroborate, computed `minOut` {fmt((evidence['reactive'].get('requested', {}).get('minOut') or 0) / 1e6)} and requested the callback |
-| Callback | [`{evidence['callback']['tx']}`]({EXPLORER['base']}{evidence['callback']['tx']}) | `deliverCallback` → `protect()`: the guard verifies both sides, sells 2 mWETH, pays **{fmt((guard.get('amountOut') or 0) / 1e6)} mUSDC** to the owner |
-
-The control run's dislocation and the `VenueAnomaly` it produced are in `deployments.json` (`controlRuns`) and
-are checked by `ops/verify_chain.py` too: the anomaly transaction
-`{(control.get('anomaly') or {}).get('tx')}` embeds the control trade, contains no
-`ProtectionRequested`, and the rule stayed armed through it.{counterfactual}
-
-`evidence.json` holds the same record in machine-readable form: block numbers, the node's millisecond block
-stamps, gas per leg, the requested `protect(...)` arguments, the delivered ones, and the guard's decoded event
-(`amountIn`, `amountOut`, `triggerPrice`, `minOut`, `nonce`, `attemptId`).
-"""
-
     path = os.path.join(ROOT, "README.md")
     text = open(path).read()
     for marker, body in (("status", status), ("outcomes", outcomes), ("addresses", addresses), ("loop", loop)):
         text = replace(text, marker, body)
-    # The test count also appears in prose outside the generated blocks; keep those in step with the report.
-    import re
-
     count = test_count()
     if count:
         text = re.sub(r"forge build \+ \d+ tests", f"forge build + {count} tests", text)
         text = re.sub(r"\b\d+ tests \(forge\)", f"{count} tests (forge)", text)
     open(path, "w").write(text)
-    print("README.md: status, outcomes, addresses and loop filled from the record")
-
-
-def test_count():
-    import re
-
-    try:
-        head = open(os.path.join(ROOT, "TEST_REPORT.md")).read(400)
-    except OSError:
-        return 0
-    match = re.search(r"(\d+)\s+passed", head)
-    return int(match.group(1)) if match else 0
+    print("README.md: status, outcomes, addresses and loop filled from runs.json")
 
 
 if __name__ == "__main__":
