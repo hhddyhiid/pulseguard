@@ -11,7 +11,7 @@ per DoraHacks' terms.
 | Contracts on Reactive Lasna | deployed | `PulseGuardReactive` `0x64e11badE4132fF383539Ea3472c0AfC6e2531aB` |
 | Contracts on Base Sepolia | deployed | 2 venues, guard, 2 test assets — README §3 |
 | Full loop (origin → reactive → callback) | executed and recorded | `evidence.json`, README §4 |
-| End-to-end latency | 0.6 s (three 200 ms Base blocks) | `evidence.json` |
+| End-to-end latency | 1.6 s (eight 200 ms Base blocks) | `evidence.json` |
 | Control run (manipulated venue must not fire) | executed, `fires()` stayed 0 | `deployments.json` → `controls` |
 | Tests | 72 passed / 0 failed | `forge test`, `TEST_REPORT.md` |
 | Public repository | public, MIT | https://github.com/hhddyhiid/pulseguard |
@@ -30,9 +30,9 @@ DoraHacks → Reactive Omni Buildathon → **Submit Build** → track **Every Se
    - Base Sepolia guard: `0x8361Fa3043472Eb0539cEe07cf4a4f577eA94a54`
    - Base Sepolia mUSDC / mWETH: `0x9d614AfdD75434E29bfF6cc18DFa84757416F521` / `0xBBbE0902f207B5DAE0580c43578F4a8b55682F6D`
 3. **Transaction hashes for the full loop**
-   - origin: `0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895`
-   - reactive: `0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213`
-   - callback: `0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372`
+   - origin: `0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75`
+   - reactive: `0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f`
+   - callback: `0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20`
 4. **Demo video (under 3 minutes)** — `demo.mp4`.
 5. **Description** — README §1–§2 (problem, why the reactive contract is not bolted on, measured latency).
 
@@ -51,7 +51,7 @@ DoraHacks → Reactive Omni Buildathon → **Submit Build** → track **Every Se
   problem); the contract supports venues on other chains through the same `addVenue(chainId, …)` call.
 * The latency is the block-timestamp difference of three real transactions, at the 1-second resolution
   of those timestamps; the sub-second detail is that the reactive block shares the origin block's
-  second and the callback landed three Base blocks (≈1.8 s) later.
+  second and the callback landed eight Base blocks (≈1.6 s) later.
 * The tokens are mintable test assets; there is no mainnet deployment and no real money anywhere.
 * The Reactve contract's subscriptions are paid per execution: it must keep a REACT reserve. On Lasna
   the base fee is a flat 100 gwei, so a `react()` costs ~0.01–0.03 lREACT. Funding it is

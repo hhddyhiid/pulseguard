@@ -28,21 +28,22 @@ Base Sepolia (200ms blocks)          Reactive Lasna (1s, instant finality)   Bas
 ───────────────────                  ────────────────────────────────────    ────────────
 ALPHA pool: someone sells WETH       PulseGuardReactive                      PositionGuard
   → Swap / Sync logs        ──log──▶ mirrors reserves from every venue, ──▶  protect(user, minOut)
-  → price 2,500 → 2,268              prices them, evaluates every armed       swaps the escrowed
+  → price 2,500 → 2,067              prices them, evaluates every armed       swaps the escrowed
 BETA pool: second quote     ─log──▶  rule, computes the exact minOut floor    mWETH into mUSDC
                                      and asks for the callback                 and pays the owner
 ```
 
 
-> **Status (2026-11-29 16:40 HKT).** Live on testnet, end to end, with the loop recorded twice. The
-> recorded run below: one 1 mWETH sell into ALPHA left the venue quoting **2,267.90 USDC/WETH**, below
-> the armed stop of 2,400 → the Lasna contract mirrored the new reserves, computed a `minOut` of
-> **4,373.16 mUSDC** from them and requested the callback → the proxy delivered `protect()` on Base
-> Sepolia, the guard sold the escrowed 2 mWETH for **4,417.33 mUSDC** and paid the owner, **0.6 s
-> (three 200 ms Base blocks) after the trade**. Before it, a control run dumped 5 mWETH into the second
-> venue, which put that quote 11.4% away from the execution venue: `fires()` stayed at **0**. Tests:
-> **77/77 pass**. `docs/run1/` keeps the first, messier run and what it taught us. Every hash below is
-> on a public explorer, and `ops/latency.py` re-derives them from the chain instead of trusting notes.
+> **Status (2026-11-29 17:05 HKT).** Live on testnet, end to end, with a clean recorded loop. One
+> 1 mWETH sell into ALPHA left the venue quoting **2,066.70 USDC/WETH**, below the armed stop of 2,100 →
+> the Lasna contract mirrored the new reserves, computed a `minOut` of **3,989.39 mUSDC** from them and
+> requested the callback → the proxy delivered `protect()` on Base Sepolia, the guard sold the escrowed
+> 2 mWETH for **4,029.69 mUSDC** and paid the owner, **1.6 s (eight 200 ms Base blocks) after the
+> trade** — the relay's batching, not the reactive hop, is what dominates that number (an earlier loop
+> measured 1.6 s). Before it, a control run dumped 5 mWETH into the second venue, which put that quote
+> 11.4% away from the execution venue: `fires()` stayed unchanged. Tests: **77/77 pass**. `docs/run1/`
+> keeps the first, messier run and what it taught us. Every hash below is on a public explorer, and
+> `ops/latency.py` re-derives them from the chain instead of trusting notes.
 
 ## 1. The problem it solves
 
@@ -132,9 +133,9 @@ Deployer / demo user (throwaway testnet key, `.env.testnet`): `0x9727D5C6F0c31F3
 
 | # | Chain | What | Transaction |
 | --- | --- | --- | --- |
-| 1 | Base Sepolia | A trader sells 1 mWETH into ALPHA; the venue's quote is left at **2,267.90** USDC/WETH, below the armed 2,400 stop | [`0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895`](https://base-sepolia.blockscout.com/tx/0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895) |
-| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees rule `#0` breached, computes `minOut` = **4,373.16 mUSDC**, requests the callback carrying the rule's nonce | [`0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213`](https://lasna.reactscan.net/tx/0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213) |
-| 3 | Base Sepolia | The callback proxy delivers `protect()`; the guard sells the escrowed 2 mWETH for **4,417.33 mUSDC** and pays the owner | [`0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372`](https://base-sepolia.blockscout.com/tx/0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372) |
+| 1 | Base Sepolia | A trader sells 1 mWETH into ALPHA; the venue's quote is left at **2,066.70** USDC/WETH, below the armed 2,100 stop | [`0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75`](https://base-sepolia.blockscout.com/tx/0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75) |
+| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees the rule breached, computes `minOut` = **3,989.39 mUSDC**, requests the callback carrying the rule's nonce | [`0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f`](https://lasna.reactscan.net/tx/0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f) |
+| 3 | Base Sepolia | The callback proxy delivers `protect()`; the guard sells the escrowed 2 mWETH for **4,029.69 mUSDC** and pays the owner | [`0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20`](https://base-sepolia.blockscout.com/tx/0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20) |
 
 **Measured latency** — `ops/latency.py` recomputes it from the chain, and the two chains' clocks are
 only second-granular, so the end-to-end number is the Base Sepolia block distance:
@@ -142,10 +143,10 @@ only second-granular, so the end-to-end number is the Base Sepolia block distanc
 | Segment | Latency |
 | --- | --- |
 | origin event → reactive transaction | **same second** (the Lasna block arrived inside the origin's second) |
-| reactive transaction → callback transaction | **≈0.6 s** |
-| origin event → position protected (end to end) | **0.6 s** — origin block 65,094,967 → callback block 65,094,970, three Base blocks at 200 ms |
+| reactive transaction → callback transaction | **≈1.6 s** |
+| origin event → position protected (end to end) | **1.6 s** — origin block 65,103,220 → callback block 65,103,228, eight Base blocks at 200 ms |
 
-Recorded on 2026-11-29 16:40 HKT. Raw record: [`evidence.json`](evidence.json) (it also keeps the raw
+Recorded on 2026-11-29 17:05 HKT. Raw record: [`evidence.json`](evidence.json) (it also keeps the raw
 timestamps and the measured clock skew between the two testnets).
 
 > Why this needs Omni: the same loop on the previous Reactive (≈7s blocks) added a fixed ~7s to
@@ -193,7 +194,7 @@ python3 ops/deploy.py check
 # 3. deploy + wire everything (idempotent; safe to re-run)
 python3 ops/deploy.py contracts
 python3 ops/deploy.py liquidity     # seed both venues AFTER the subscriptions exist
-python3 ops/deploy.py rule          # fund the guard and arm a 2,400 stop on 2 mWETH
+python3 ops/deploy.py rule          # fund the guard and arm a 2,100 stop on 2 mWETH
 
 # 4. arm, then trigger: one trade on ALPHA, then measure the loop
 python3 ops/deploy.py sync        # wait until the mirror has reserves + the armed rule

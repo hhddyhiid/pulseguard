@@ -41,20 +41,20 @@ Base Sepolia (chain 84532):
 **Transaction hashes showing the full loop, from origin event to callback**
 
 Origin event (Base Sepolia, a 3 mWETH sell into ALPHA):
-0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895
+0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75
 Reactive transaction (Lasna, `trigger(contract, log)` → `requestCallback`):
-0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213
+0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f
 Callback (Base Sepolia, callback proxy → `protect()`, guard sells and pays the owner):
-0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372
+0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20
 
 **For Every Second Counts: what full-loop latency did you measure, and how?**
 
-0.6 s from the origin trade to the position being protected. Measured from block timestamps of the
-three transactions (origin block 65,094,967 → Lasna block 9,522,310, the same second → callback block
-65,078,631), i.e. three Base blocks at 200 ms ≈ 1.8 s, with Lasna's 1 s blocks making the reactive leg
+1.6 s from the origin trade to the position being protected. Measured from block timestamps of the
+three transactions (origin block 65,103,220 → Lasna block 9,523,831, the same second → callback block
+65,103,228), i.e. eight Base blocks at 200 ms ≈ 1.6 s, with Lasna's 1 s blocks making the reactive leg
 sub-second. `ops/latency.py` re-derives the three hashes and the deltas from the chain and writes
 `evidence.json`; nothing is estimated. The timestamps are whole seconds, so the honest resolution is
-"same second to Reactive, about 0.6 s end to end".
+"same second to Reactive, about 1.6 s end to end".
 
 **Was this your first time building with Reactive? Your first smart contract?**
 

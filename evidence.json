@@ -5,41 +5,41 @@
     "origin": {
       "chain": "Base Sepolia",
       "chainId": 84532,
-      "tx": "0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895",
-      "block": "0x3e14537",
-      "timestamp": 1795940862,
-      "explorer": "https://base-sepolia.blockscout.com/tx/0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895"
+      "tx": "0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75",
+      "block": "0x3e16574",
+      "timestamp": 1795942512,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75"
     },
     "reactive": {
       "chain": "Reactive Lasna",
       "chainId": 5318007,
       "contract": "0x64e11badE4132fF383539Ea3472c0AfC6e2531aB",
-      "tx": "0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213",
-      "block": 9522310,
-      "timestamp": 1795940861,
-      "explorer": "https://lasna.reactscan.net/tx/0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213"
+      "tx": "0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f",
+      "block": 9523831,
+      "timestamp": 1795942512,
+      "explorer": "https://lasna.reactscan.net/tx/0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f"
     },
     "callback": {
       "chain": "Base Sepolia",
       "chainId": 84532,
       "contract": "0x8361Fa3043472Eb0539cEe07cf4a4f577eA94a54",
-      "tx": "0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372",
-      "block": 65094970,
-      "timestamp": 1795940862,
-      "explorer": "https://base-sepolia.blockscout.com/tx/0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372"
+      "tx": "0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20",
+      "block": 65103228,
+      "timestamp": 1795942514,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20"
     },
     "latencyMs": {
       "originToReactive": 0,
-      "reactiveToCallback": 1000,
-      "originToCallback": 600
+      "reactiveToCallback": 2000,
+      "originToCallback": 1600
     },
     "blockDistance": {
-      "originBlock": "0x3e14537",
-      "callbackBlock": 65094970,
-      "blocks": 3,
+      "originBlock": "0x3e16574",
+      "callbackBlock": 65103228,
+      "blocks": 8,
       "baseBlockSeconds": 0.2,
-      "reactiveClockSkewSeconds": -1
+      "reactiveClockSkewSeconds": 0
     },
-    "recordedAt": 1795940960
+    "recordedAt": 1795942549
   }
 ]
