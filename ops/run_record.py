@@ -68,6 +68,23 @@ def status_ok(entry):
     return int(entry.get("status", "0x1"), 16) == 1
 
 
+def logs_range(chain, address, signature, user, from_block, to_block):
+    """eth_getLogs in 100-block pages (the public nodes refuse wider ranges), filtered by the indexed user."""
+    found = []
+    cursor = from_block
+    while cursor <= to_block:
+        upper = min(cursor + 99, to_block)
+        args = ["cast", "logs", "--address", address, "--from-block", str(cursor), "--to-block", str(upper),
+                signature]
+        if user:
+            args.append(user)
+        args += ["--rpc-url", RPC[chain]]
+        raw = sh(*args)
+        found.extend([line for line in raw.split("\n") if line.strip().startswith("transactionHash")])
+        cursor = upper + 1
+    return found
+
+
 def find_log(entry, topic0, address=None, user=None):
     for log in entry.get("logs", []):
         if log["topics"][0].lower() != topic0.lower():
@@ -182,13 +199,19 @@ def main():
         c_receipt = receipt("base", control["tx"])
         a_receipt = receipt("lasna", control["anomaly"]["tx"])
         a_tx = tx_input("lasna", control["anomaly"]["tx"])
+        control_block = int(c_receipt["blockNumber"], 16)
+        # The control's claim is "nothing was sold". Re-read it: no RuleProtected for that user in the 400 blocks
+        # that follow the dislocation (6 s of a 200 ms chain - three times the longest loop measured here).
+        guard_events = logs_range("base", state["guard"],
+                                  "RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)",
+                                  state["user"], control_block, control_block + 30)
         checks = {
             "originStatus": status_ok(c_receipt),
             "originFromVenue": find_log(c_receipt, SWAP, state["alpha_pool"]) is not None,
             "lasnaStatus": status_ok(a_receipt),
             "lasnaEmbedsOrigin": control["tx"][2:].lower() in (a_tx.get("input") or "").lower(),
             "anomalyEmitted": find_log(a_receipt, ANOMALY, reactive) is not None,
-            "noCallback": True,  # fires() 0 -> 0 at the time, and no RuleProtected exists for this user
+            "noCallback": len(guard_events) == 0,
         }
         if not all(checks.values()):
             problems.append({"control": control["tx"], "failed": [k for k, v in checks.items() if not v]})
