@@ -80,6 +80,14 @@ def judge_guide(dep, ev):
     control = (dep.get("controlRuns") or [{}])[-1]
     stop = stop_price(dep) / 1e18
     floor_abs = (dep.get("rule_min_out_absolute") or 0) / 1e6
+    # When the per-rule record exists, this walkthrough follows the newest loop's own rule (its stop and floor),
+    # not the deployment's first rule.
+    runs_path = os.path.join(ROOT, "runs.json")
+    if os.path.exists(runs_path):
+        for run in json.load(open(runs_path)).get("rules", []):
+            if run.get("callbackTx") == last["callback"]["tx"]:
+                stop = (run.get("stopSet") or 0) / 1e18
+                floor_abs = (run.get("minOutAbsolute") or 0) / 1e6
     url = {
         "origin": EXPLORER["base"] + last["origin"]["tx"],
         "reactive": EXPLORER["lasna"] + last["reactive"]["tx"],
@@ -230,6 +238,44 @@ def submission(dep, ev):
     again = (f"{(measured or 0) / 1000:.2f} s from the origin trade to the payment, measured from the two Base "
              f"block headers' own timestampMs fields ({last['origin']['timestampMs']} -> "
              f"{last['callback']['timestampMs']}, {lat.get('blocks')} blocks)")
+
+    # When the per-rule record exists, the submission text lists every loop and every refusal instead of the
+    # newest loop alone, because that is what the deployment's record actually holds.
+    runs_path = os.path.join(ROOT, "runs.json")
+    runs = json.load(open(runs_path)) if os.path.exists(runs_path) else None
+    if runs:
+        paid = [r for r in runs["rules"] if r.get("kind") == "protected"]
+        again = (" / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in paid) +
+                 " across " + str(len(paid)) + " separate rules on the same deployment, measured from the two Base "
+                 "block headers' own timestampMs fields of each loop")
+        loop_block = "\n\n".join(
+            f"Rule {r.get('label', r['id'])} - stop {r['stopSet'] / 1e18:,.0f}, {r['amountWeth'] / 1e18:.2f} mWETH, "
+            f"{r['slippageBps']} bps - paid {r['filledUsdc'] / 1e6:,.2f} mUSDC at {r['triggerPrice'] / 1e18:,.2f} "
+            f"in {r['latencyMs'] / 1000:.2f} s:\n"
+            f"  origin  (Base Sepolia, block {r['originBlock']}): {r['originTx']}\n"
+            f"  reactive (Lasna, block {r['reactiveBlock']}): {r['reactiveTx']}\n"
+            f"  callback (Base Sepolia, block {r['callbackBlock']}): {r['callbackTx']}"
+            + (f"\n  arm     (Base Sepolia): {r['armTx']}" if r.get('armTx') else "")
+            for r in paid
+        )
+        for refusal in runs.get("refusals") or []:
+            loop_block += (
+                f"\n\nRefusal {refusal['id']} - nothing sold: "
+                f"{refusal.get('shortReason', refusal['reason'])}\n"
+                f"  origin  (Base Sepolia): {refusal['originTx']}\n"
+                f"  reactive (Lasna): {refusal['reactiveTx']}"
+                + (f"\n  refusal (Base Sepolia): {refusal['callbackTx']}" if refusal.get('callbackTx') else "")
+                + (f"\n  cancel  (Base Sepolia): {refusal['cancelTx']}" if refusal.get('cancelTx') else "")
+            )
+    else:
+        loop_block = (
+            f"Origin event (Base Sepolia, a {last['origin']['amountIn'] / 1e18:.2f} mWETH sell into ALPHA: the "
+            f"quote moves to\n{after_price:,.2f} USDC/WETH, under the {stop:,.0f} stop):\n{last['origin']['tx']}\n"
+            f"Reactive transaction (Lasna: mirrors the reserves, requires the second venue to agree, computes minOut "
+            f"and requests the callback):\n{last['reactive']['tx']}\n"
+            f"Callback (Base Sepolia: callback proxy -> `protect()`, the guard re-reads the venue and its floors, "
+            f"sells and pays the owner):\n{last['callback']['tx']}"
+        )
     return f"""# DoraHacks submission - the text for each field
 
 Generated from the recorded run by `ops/fill_docs.py`; regenerate instead of editing a number by hand.
@@ -270,15 +316,7 @@ Base Sepolia (chain 84532):
 
 **Transaction hashes showing the full loop, from origin event to callback**
 
-Origin event (Base Sepolia, a 3 mWETH sell into ALPHA: the quote moves to
-{after_price:,.2f} USDC/WETH, under the {stop:,.0f} stop):
-{last['origin']['tx']}
-Reactive transaction (Lasna: mirrors the reserves, requires the second venue to agree, computes minOut and
-requests the callback):
-{last['reactive']['tx']}
-Callback (Base Sepolia: callback proxy -> `protect()`, the guard re-reads the venue and its floors, sells and
-pays the owner):
-{last['callback']['tx']}
+{loop_block}
 
 **For Every Second Counts: what full-loop latency did you measure, and how?**
 

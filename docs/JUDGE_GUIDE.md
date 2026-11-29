@@ -9,17 +9,17 @@ script disagrees with the record; what that script covers - and what it does not
 
 | Step | What to look for | Link |
 | --- | --- | --- |
-| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the armed stop of 2,400 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) |
-| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) |
-| Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) |
+| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the armed stop of 2,380 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) |
+| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) |
+| Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) |
 
-Blocks 65208154 -> Lasna 9543237 -> 65208159:
-**5 Base blocks of 200 ms, 1.00 s** from the trade to the payment. Timing: 1000 ms, read from the two Base block headers' own `timestampMs` fields (1795963499600 -> 1795963500600).
+Blocks 65351928 -> Lasna 9569762 -> 65351932:
+**4 Base blocks of 200 ms, 0.80 s** from the trade to the payment. Timing: 800 ms, read from the two Base block headers' own `timestampMs` fields (1795992254400 -> 1795992255200).
 The individual hops are not observable from the two ledgers and are not claimed.
 
-The guard's own event in the callback transaction is the record: `amountIn` 2.00 mWETH,
-`amountOut` 4,522.27 mUSDC, `minOut` 4,477.05 mUSDC,
-`triggerPrice` 2,322.41, `nonce` 1, `attemptId` 1
+The guard's own event in the callback transaction is the record: `amountIn` 2.50 mWETH,
+`amountOut` 5,738.15 mUSDC, `minOut` 5,680.77 mUSDC,
+`triggerPrice` 2,372.00, `nonce` 1, `attemptId` 1
 (the event carries the attempt id, and so does the calldata that produced it).
 
 Of the eight `protect(...)` arguments, seven are byte-identical to the payload Lasna asked for. The eighth,
@@ -31,7 +31,7 @@ agree on, and it is stated here rather than glossed as "identical, field by fiel
 
 The control run pushed the *execution* venue - the pool the position would be sold into - to
 2,199.39, 13.7% of its own price away from the second venue and
-**below** the 2,400 stop. It was deliberately not pushed so far that the guard would have refused anyway:
+**below** the 2,380 stop. It was deliberately not pushed so far that the guard would have refused anyway:
 at that price the pool would have paid 4,285.41 mUSDC against the owner's floor of
 4,280.12, so the *only* thing that withheld the sale was corroboration.
 That is what a manipulated pool looks like, and the answer was no callback at all: `fires()`
@@ -51,7 +51,7 @@ venuesLength()          -> 2
 venueAt(0).usdcReserve, .wethReserve   -> the reserves it last read from the origin logs
 rulesLength()           -> 0     (the settled rule freed its slot)
 currentTriggerPrice()   -> the execution venue's own mirrored quote, or 0 when it is stale
-fires()                 -> 1
+fires()                 -> 4
 ```
 
 The price the rule was judged on is arithmetic over reserves the mirror read itself; the `minOut` in the
@@ -73,7 +73,7 @@ price of 0.00.
 4. `test/` - 147 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
    their own events be the only channel between them (cancel, re-arm, a late callback, a dislocated venue).
 
-The user's absolute floor on this deployment was **4,280.12 mUSDC** for the whole position: below it the
+The user's absolute floor on this deployment was **5,234.07 mUSDC** for the whole position: below it the
 guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., "BELOW_USER_FLOOR")`).
 
 ## 5. Reproduce it (optional)
