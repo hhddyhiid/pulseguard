@@ -52,7 +52,7 @@ BETA pool: second venue     ─log─▶  every armed rule, computes minOut,    
 | Origin event | a 3 mWETH sell into ALPHA moves it 2,500.00 → **2,325.97** USDC/WETH, under the armed stop of 2,400 |
 | Reactive decision | Lasna mirrors the new reserves, computes `minOut` **4,484.14 mUSDC** and requests the callback |
 | Callback | the proxy delivers `protect()`; the guard verifies the venue on Base Sepolia, sells the escrowed 2 mWETH for **4,529.43 mUSDC** and pays the owner |
-| Full loop | **1.20 s** from the trade to the payment (6 Base blocks × 200 ms); the explorer's own millisecond timestamps read 1200 ms |
+| Full loop | **1.20 s** from the trade to the payment (6 Base blocks × 200 ms); the node's sub-second block stamps (`timestampMs`) read 1200 ms apart |
 | Control run | 5 mWETH into the second venue: 2,221.59 vs 2,502.97 (11.2% away, below the 2,400 stop) → `fires()` unchanged, `VenueAnomaly` on Lasna |
 | Tests | **105 passing** / 0 failing (`forge test`), including the adversarial ones |
 
@@ -149,7 +149,7 @@ version, so the mirror settles exactly that version.
 | Callback | [`0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c`](https://base-sepolia.blockscout.com/tx/0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c) | `deliverCallback` → `protect()`: the guard verifies both sides, sells 2 mWETH, pays **4,529.43 mUSDC** to the owner |
 
 `evidence.json` holds the same record in machine-readable form: block numbers, timestamps, the
-explorer's millisecond timestamps, gas per leg, and the guard's decoded event (`amountIn`, `amountOut`,
+node's sub-second block stamps, gas per leg, and the guard's decoded event (`amountIn`, `amountOut`,
 `triggerPrice`, `minOut`, `nonce`).
 
 ## 5. Reproduce it
@@ -194,8 +194,8 @@ nothing else in the repository does.
   fills first). A production version would charge rent per slot or give each user a derived slot;
   filling the table costs a griefer dust today.
 * **Latency is measured by block distance** on Base Sepolia's 200 ms blocks, cross-checked against the
-  explorer's millisecond timestamps. Both chains report whole-second block timestamps, so the reactive
-  leg cannot be split more finely than that from chain data alone.
+  node's sub-second block stamps (`timestampMs`). Explorers print whole seconds only, so the reactive leg
+  is quoted at Lasna's 1 s clock and the two legs are not meant to add up to the end-to-end number.
 * **Testnet assets are mintable by the deployer** and the venues are small; the point is the loop and the
   verification, not liquidity.
 * `docs/run1/` and `docs/run2/` keep the earlier runs, including the bugs they exposed (a stale-callback

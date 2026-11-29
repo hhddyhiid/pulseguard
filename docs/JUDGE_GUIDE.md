@@ -12,7 +12,8 @@ generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`.
 | Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c) |
 
 Blocks 65149675 → Lasna 9532433 → 65149681: 6 Base
-blocks at 200 ms, **1.20 s** from the trade to the payment. The explorer's millisecond timestamps for the same two blocks are 1200 ms apart.
+blocks at 200 ms, **1.20 s** from the trade to the payment. The node's sub-second block stamps (`timestampMs`) for the same two blocks are 1200 ms apart; the explorer
+prints those blocks as 11:30:03 and 11:30:05.
 
 The guard's own event in the callback transaction is the record: `amountIn` 2.00 mWETH,
 `amountOut` 4,529.43 mUSDC, `minOut` 4,484.14 mUSDC, `triggerPrice`
@@ -71,7 +72,7 @@ only reason it is not part of `make verify`).
 * A stop is judged (and filled) at the execution venue only; with two venues a genuine single-venue crash
   and a manipulation of that same venue cannot be told apart, and defending the venue itself needs an
   independent reference we do not claim to have.
-* Latency is block distance on 200 ms blocks, cross-checked with the explorer's millisecond timestamps;
-  the reactive leg cannot be split finer than that from chain data alone.
+* Latency is block distance on 200 ms blocks, cross-checked with the node's sub-second block stamps
+  (`timestampMs`); the reactive leg cannot be split finer than Lasna's 1 s clock.
 * The mirrored rule table is a shared resource (32 rules, guard capped at 28); a griefer can fill it with
   dust. Production would charge rent per slot.

@@ -279,7 +279,7 @@ def card_trust(dep, ev):
                               "trigger ≤ 300s old, measured from the trigger itself",
                               "minOut ≥ the venue's live quote − the user's own tolerance",
                               "payout outside the swap's try: no stranded fill",
-                              "a refusal ends the rule on BOTH chains, same version"]):
+                              "a market refusal keeps the rule armed; the 5th ends it"]):
         draw.text((970, 330 + i * 34), "· " + line, font=font(22), fill=TEXT)
 
     panel(draw, [110, 600, 1810, 790])
@@ -348,7 +348,7 @@ def card_numbers(dep, ev):
     lat = (ev[-1]["latencyMs"] if ev else {"originToReactive": 0, "reactiveToCallback": 0, "originToCallback": 0})
     cards = [
         ("origin event → react()", human_latency(lat["originToReactive"]), "Base Sepolia → Lasna"),
-        ("react() → callback", human_latency(lat["reactiveToCallback"]), "Lasna → Base Sepolia"),
+        ("react() → callback", "≤ 2s", "Lasna's 1 s clock"),
         ("price move → protected", human_latency(lat["originToCallback"]), "end to end"),
     ]
     x = 110
@@ -364,7 +364,7 @@ def card_numbers(dep, ev):
     notes = [
         "· Omni: ~1s blocks with instant finality, and Base Sepolia prints every 200ms",
         "· no keeper poll interval, no signature round trip, no off-chain process to keep alive",
-        "· end to end is block distance (200ms blocks); the explorer's ms timestamps sit beside it",
+        "· end to end is block distance (200ms blocks); the node's sub-second block stamps sit beside it",
         "· evidence.json also keeps the gas of each leg and the guard's own decoded event",
     ]
     for i, line in enumerate(notes):
@@ -386,8 +386,8 @@ def card_control(dep, ev):
     deviation = (run.get("deviationBps") or 0) / 100
 
     panel(draw, [110, 250, 1810, 470], fill=PANEL_2)
-    draw.text((140, 280), "before", font=font(30, bold=True), fill=MUTED)
-    draw.text((140, 330), f"ALPHA  {alpha:,.2f} USDC/WETH      BETA  {alpha:,.2f} USDC/WETH",
+    draw.text((140, 280), "starting point", font=font(30, bold=True), fill=MUTED)
+    draw.text((140, 330), f"ALPHA, the execution venue   {alpha:,.2f} USDC/WETH",
               font=font(34, mono=True), fill=TEXT)
     draw.text((140, 392), f"the user's stop: {stop:,.0f}", font=font(28, mono=True), fill=MUTED)
 

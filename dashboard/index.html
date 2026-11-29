@@ -113,7 +113,7 @@
       <div class="note" id="betaReserves">reserves —</div>
     </div>
     <div class="card">
-      <div class="label">Trigger price (lowest credible venue)</div>
+      <div class="label">Trigger price (execution venue, re-read on Base)</div>
       <div class="value" style="color: var(--pulse)"><span id="triggerPrice">—</span><span class="unit">USDC/WETH</span></div>
       <div class="note">Mirrored on Lasna, recomputed on every log</div>
     </div>
@@ -389,11 +389,11 @@ async function loadEvidence() {
     document.getElementById("hop1").innerHTML =
       `<a href="${last.origin.explorer}" target="_blank">${short(last.origin.tx)}</a> · block ${last.origin.block}`;
     document.getElementById("hop2").innerHTML =
-      `<a href="${last.reactive.explorer}" target="_blank">${short(last.reactive.tx)}</a> · +${ms.originToReactive} ms`;
+      `<a href="${last.reactive.explorer}" target="_blank">${short(last.reactive.tx)}</a> · inside one Lasna second`;
     document.getElementById("hop3").innerHTML =
-      `<a href="${last.callback.explorer}" target="_blank">${short(last.callback.tx)}</a> · +${ms.originToCallback} ms`;
+      `<a href="${last.callback.explorer}" target="_blank">${short(last.callback.tx)}</a> · ${(ms.originToCallback / 1000).toFixed(2)} s end to end`;
     document.getElementById("loopNote").textContent =
-      `Recorded ${new Date(last.recordedAt * 1000).toLocaleString()}: origin event → reactive ${ms.originToReactive} ms, reactive → callback ${ms.reactiveToCallback} ms.`;
+      `Recorded ${new Date(last.recordedAt * 1000).toLocaleString()}: the whole loop is ${(ms.originToCallback / 1000).toFixed(2)} s by Base block distance. At Lasna's 1 s clock the reactive → callback leg reads ${(ms.reactiveToCallback / 1000).toFixed(0)} s, so the legs are not meant to add up to the total.`;
   } catch (error) { /* evidence.json is optional */ }
 }
 

@@ -98,7 +98,7 @@ would leave a position silently unprotected forever, and with it a stuck rule is
 | `RETRY_COOLDOWN` | 120 s | longer than the worst observed origin→callback time by an order of magnitude |
 | `MAX_VENUE_DEVIATION_BPS` | 1 000 | a venue further than 10% from the reference is treated as manipulated |
 | `slippageBps` | 100 | 1% floor passed to the guard as `minOut` |
-| `callbackGasLimit` | 300 000 | the guard's worst case is one swap + two transfers |
+| `callbackGasLimit` | 300 000 (default) | the guard's worst case is one swap + two transfers; the recorded deployment raised it to 400 000 with `setCallbackGasLimit` because delivery at 300 000 was not landing on Base Sepolia |
 
 ## Failure modes and their outcomes
 
