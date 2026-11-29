@@ -220,10 +220,12 @@ Callback (Base Sepolia, callback proxy → `protect()`, the guard sells and pays
 
 **For Every Second Counts: what full-loop latency did you measure, and how?**
 
-{lat['originToCallback'] / 1000:.2f} s from the origin trade to the payment, and the two halves separately:
-{lat['originToReactive'] / 1000:.1f} s origin → reactive, {lat['reactiveToCallback'] / 1000:.1f} s reactive → callback.
-Measured as Base Sepolia block distance ({last['blockDistance']['blocks']} blocks × 200 ms) because both chains
-report whole-second block timestamps{" (the explorer's millisecond timestamps for the same blocks agree: " + str(measured) + " ms)" if measured else ""}.
+{lat['originToCallback'] / 1000:.2f} s from the origin trade to the payment, measured the one way that is
+defensible on two chains: Base Sepolia block distance ({last['blockDistance']['blocks']} blocks × 200 ms){", cross-checked by the block-level millisecond timestamps of those two blocks (" + str(measured) + " ms apart)" if measured else ""}.
+The split is quoted at each chain's own block granularity — Base 200 ms, Lasna 1 s — so the halves do not
+add up and are not meant to: origin → reactive falls inside one second
+({lat['originToReactive'] / 1000:.0f} s of clock skew between the two chains' block stamps) and the reactive leg
+to the callback is {lat['reactiveToCallback'] / 1000:.0f} s at Lasna's second resolution.
 `ops/latency.py` re-derives all three hashes from the chain — the Lasna transaction by the origin hash embedded
 in its payload, the callback by the user and minOut in the guard's `RuleProtected` event — and writes
 `evidence.json`; nothing in the figures is copied from notes.
