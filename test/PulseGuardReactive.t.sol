@@ -17,7 +17,7 @@ contract PulseGuardReactiveTest is Test {
     uint256 internal constant SWAP_TOPIC_0 =
         uint256(keccak256("Swap(address,address,uint256,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_REGISTERED_TOPIC_0 =
-        uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256)"));
+        uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_CANCELLED_TOPIC_0 = uint256(keccak256("RuleCancelled(address,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
         uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256)"));
@@ -57,7 +57,7 @@ contract PulseGuardReactiveTest is Test {
     // -------------------------------------------------------------------------------------------
 
     function test_subscriptions_coverVenuesAndGuard() public view {
-        assertEq(sys.activeSubscriptions(), 8); // 2 venues x (Sync + Swap) + 4 guard events
+        assertEq(sys.activeSubscriptions(), 10); // 2 venues x (Sync + V2 Sync + Swap) + 4 guard events
     }
 
     function test_pause_unsubscribesEverything() public {
@@ -67,7 +67,7 @@ contract PulseGuardReactiveTest is Test {
 
         vm.prank(owner);
         reactive.unpause();
-        assertEq(sys.activeSubscriptions(), 8);
+        assertEq(sys.activeSubscriptions(), 10);
     }
 
     function test_removeVenue_dropsSubscriptionsAndExecPool() public {
@@ -76,7 +76,8 @@ contract PulseGuardReactiveTest is Test {
         reactive.removeVenue(poolB);
         vm.stopPrank();
 
-        assertEq(sys.activeSubscriptions(), 6);
+        // one venue left: Sync + V2 Sync + Swap, plus the four guard events
+        assertEq(sys.activeSubscriptions(), 7);
         assertEq(reactive.execPool(), address(0));
         assertEq(reactive.venuesLength(), 1);
     }
@@ -163,7 +164,7 @@ contract PulseGuardReactiveTest is Test {
                 makeAddr("fakeGuard"),
                 RULE_REGISTERED_TOPIC_0,
                 bob,
-                abi.encode(2e18, 2_400e18, block.timestamp)
+                abi.encode(2e18, 2_400e18, 1, block.timestamp)
             )
         );
         assertEq(reactive.rulesLength(), 0);
@@ -268,7 +269,8 @@ contract PulseGuardReactiveTest is Test {
             )
         );
 
-        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Done));
+        // A settled rule frees its mirror slot, so the table is empty and cannot starve later rules.
+        assertEq(reactive.rulesLength(), 0);
 
         vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
         _swap(poolA, BASE_SEPOLIA, 1e18, 190_000e6, 83e18);
@@ -284,7 +286,8 @@ contract PulseGuardReactiveTest is Test {
             _record(BASE_SEPOLIA, guardAddr, RULE_FAILED_TOPIC_0, bob, abi.encode(2e18, "SWAP_REVERTED", block.timestamp))
         );
 
-        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Failed));
+        // Failed is terminal too: the mirror drops the rule and the user re-arms explicitly.
+        assertEq(reactive.rulesLength(), 0);
     }
 
     function test_anomalousVenueIsIgnored() public {
@@ -399,10 +402,32 @@ contract PulseGuardReactiveTest is Test {
         );
     }
 
+    uint256 internal constant V2_SYNC_TOPIC_0 = uint256(keccak256("Sync(uint112,uint112)"));
+
+    /// @dev A real Uniswap-V2 pair publishes reserves as `Sync(uint112,uint112)`; the mirror accepts both shapes.
+    function test_uniswapV2SyncShapeIsMirrored() public {
+        _registerRule(bob, 2e18, 2_400e18);
+
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, poolA, V2_SYNC_TOPIC_0, address(0), abi.encode(uint112(250_000e6), uint112(100e18)))
+        );
+        assertEq(reactive.currentTriggerPrice(), 2_500e18);
+        assertEq(sys.requestsLength(), 0);
+
+        // The same pair trades down 4%: the V2-shaped log alone must be enough to fire the rule.
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, poolA, V2_SYNC_TOPIC_0, address(0), abi.encode(uint112(240_000e6), uint112(100e18)))
+        );
+        assertEq(reactive.lastTriggerPrice(), 2_400e18);
+        assertEq(sys.requestsLength(), 1);
+    }
+
     function _registerRule(address user_, uint256 amount_, uint256 stop_) internal {
         vm.prank(SYSTEM);
         reactive.react(
-            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, user_, abi.encode(amount_, stop_, block.timestamp))
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, user_, abi.encode(amount_, stop_, 1, block.timestamp))
         );
     }
 

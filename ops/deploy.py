@@ -326,6 +326,12 @@ def cmd_rule():
         print(f"[done] rule armed (stop 2,400 USDC/WETH): {tx}")
 
 
+def words(raw_hex):
+    """Split an ABI-encoded return value into its 32-byte words."""
+    body = raw_hex[2:] if raw_hex.startswith("0x") else raw_hex
+    return [int(body[i:i + 64], 16) for i in range(0, len(body), 64)]
+
+
 def wait_mirror(state, timeout=240):
     """Wait until the reactive side has actually consumed the Base Sepolia logs.
 
@@ -337,29 +343,18 @@ def wait_mirror(state, timeout=240):
     while time.time() < deadline_at:
         venues = dec(cast_call("lasna", state["reactive"], "venuesLength()"))
         mirrored = 0
-        if venues:
-            for i in range(venues):
-                raw = cast_call("lasna", state["reactive"], "venueAt(uint256)", i, json_out=True)
-                try:
-                    fields = json.loads(raw)
-                    if isinstance(fields, dict):
-                        fields = list(fields.values())
-                except json.JSONDecodeError:
-                    fields = []
-                if len(fields) >= 7 and int(fields[6]) > 0:
-                    mirrored += 1
+        prices = []
+        for i in range(venues):
+            w = words(cast_call("lasna", state["reactive"], "venueAt(uint256)", i, json_out=True))
+            if len(w) >= 7 and w[6] > 0:
+                mirrored += 1
+                prices.append(w[6])
         rules = dec(cast_call("lasna", state["reactive"], "rulesLength()"))
         status = None
         if rules:
-            raw = cast_call("lasna", state["reactive"], "ruleAt(uint256)", 0, json_out=True)
-            try:
-                fields = json.loads(raw)
-                if isinstance(fields, dict):
-                    fields = list(fields.values())
-                if len(fields) >= 4:
-                    status = int(fields[3])
-            except json.JSONDecodeError:
-                status = None
+            w = words(cast_call("lasna", state["reactive"], "ruleAt(uint256)", 0, json_out=True))
+            if len(w) >= 5:
+                status = w[4]
         print(f"  mirror: venues={venues} with reserve={mirrored} rules={rules} status={status}")
         if venues and mirrored == venues and rules >= 1 and status == 1:
             print("  mirror warm: reserves and armed rule are visible on Lasna")
@@ -380,7 +375,7 @@ def cmd_sync():
 def cmd_trigger():
     state = load_state()
     wait_mirror(state)
-    amount_in = int(1.5 * E18)  # ~7% price drop on ALPHA
+    amount_in = int(3 * E18)  # ALPHA itself: 200k/80 -> ~2,241 USDC/WETH, below the 2,400 stop
     tx = cast_send("base", state["alpha_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
                    state["base_weth"], amount_in, 0, ADDRESS, deadline())
     state.setdefault("triggers", []).append(tx)
@@ -389,11 +384,20 @@ def cmd_trigger():
     print("watch the reactive leg: python3 ops/latency.py")
 
 
+def _pool_price(state, key):
+    w = words(cast_call("base", state[key], "getReserves()"))
+    if len(w) < 2 or w[1] == 0:
+        return 0
+    return w[0] * E18 / w[1]  # mUSDC (6dp) per mWETH (18dp), 1e18-scaled
+
+
 def cmd_control():
     """Control run: push BETA more than 10% away from ALPHA and prove nothing fires.
 
     The reactive contract should classify BETA as manipulated (`VenueAnomaly`) and keep quoting the
-    execution venue, so the armed rule stays armed. One trade, one assertion, both readable on chain.
+    execution venue, so the armed rule stays armed. Then the second venue is brought back to the
+    execution venue's price, so the later trigger cannot be explained by this dump: it isolates the
+    control to one trade and leaves both venues healthy for the recorded loop.
     """
     state = load_state()
     fires_before = dec(cast_call("lasna", state["reactive"], "fires()"))
@@ -408,6 +412,31 @@ def cmd_control():
     trigger_price = dec(cast_call("lasna", state["reactive"], "currentTriggerPrice()"))
     print(f"fires before={fires_before} after={fires_after}  (must be equal)")
     print(f"trigger price still quoting the execution venue: {trigger_price / 1e18:,.2f} USDC/WETH")
+
+    # Undo the dump: buy WETH back with USDC until BETA quotes within a few percent of ALPHA again.
+    for _ in range(4):
+        beta = _pool_price(state, "beta_pool")
+        alpha = _pool_price(state, "alpha_pool")
+        if beta == 0 or alpha == 0 or beta >= alpha * 98 // 100:
+            break
+        w = words(cast_call("base", state["beta_pool"], "getReserves()"))
+        usdc_reserve, weth_reserve = w[0], w[1]
+        # x*y=k: to reach ALPHA's price, the pool needs sqrt(k * price) USDC in it.
+        k = usdc_reserve * weth_reserve
+        target_usdc = int((k * alpha) ** 0.5)  # integer sqrt is enough for a demo restore
+        delta = max(0, target_usdc - usdc_reserve)
+        if delta == 0:
+            break
+        restore = cast_send("base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+                            state["base_usdc"], delta, 0, ADDRESS, deadline())
+        state.setdefault("controls", []).append(restore)
+        save_state(state)
+        print(f"BETA restore swap of {delta / 1e6:,.2f} mUSDC: {restore}")
+        time.sleep(6)
+
+    print(f"BETA now quotes {_pool_price(state, 'beta_pool') / 1e18:,.2f} vs ALPHA {_pool_price(state, 'alpha_pool') / 1e18:,.2f}")
+    fires_final = dec(cast_call("lasna", state["reactive"], "fires()"))
+    print(f"fires after the round trip: {fires_final} (must still be {fires_before})")
 
 
 def cmd_status():

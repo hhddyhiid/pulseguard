@@ -181,15 +181,17 @@ python3 ops/deploy.py liquidity     # seed both venues AFTER the subscriptions e
 python3 ops/deploy.py rule          # fund the guard and arm a 2,400 stop on 2 mWETH
 
 # 4. arm, then trigger: one trade on ALPHA, then measure the loop
-python3 ops/deploy.py control       # optional: dump BETA first, prove fires() does not move
+python3 ops/deploy.py sync        # wait until the mirror has reserves + the armed rule
+python3 ops/deploy.py control     # dump BETA first, prove fires() does not move, then restore BETA
 python3 ops/deploy.py trigger
 python3 ops/latency.py
 
 # 5. read the whole system back
 python3 ops/deploy.py status
 
-# 6. dashboard (any static server; it talks to public RPCs)
-python3 -m http.server 8080 --directory dashboard
+# 6. dashboard (serve the repository root, then open /dashboard/)
+python3 -m http.server 8080
+#   -> http://localhost:8080/dashboard/index.html
 ```
 
 `ops/deploy.py` caches every address in `deployments.json`, so a half-finished run can simply be
@@ -201,8 +203,10 @@ throwaway key created for this build.
 **Why a hand-written AMM instead of a real DEX.** The point of the demo is the reactive loop, not the
 venue. A 120-line pool with honest reserves, fees and slippage keeps the whole system auditable and
 lets the price move be *ours*, so the trigger happens on demand and is reproducible by a judge. The
-reactive contract only depends on the `Swap`/`Sync` shape, which is the same shape Uniswap V2 emits —
-swapping in a real pool is a subscription change, not a rewrite.
+reactive contract subscribes to **both** reserve shapes: our `Sync(uint256,uint256,uint256)` and the
+Uniswap-V2 `Sync(uint112,uint112)`, so an existing V2 pair can be watched by adding it with
+`addVenue` (unit-tested in `test_uniswapV2SyncShapeIsMirrored`). Base Sepolia has no canonical V2
+deployment, which is why the demo uses our own pair.
 
 **Why two venues on one chain instead of one venue on two chains.** The track asks for a prototype on
 Base Sepolia, and the real version of this problem is exactly that: two pools of the same pair on one
@@ -214,7 +218,10 @@ Sepolia is one `addVenue` call, no code change.
 destination state can drift (a user cancels while a callback is in flight). Money must follow the
 authority that cannot be stale, so the guard re-checks its own rule and refuses to spend on a stale
 mirror; the reactive side mirrors only to *decide*. Both sides report failures, so drift is visible
-instead of silent.
+instead of silent. Each rule carries a **version nonce**: the callback carries the nonce the mirror
+decided on, and a callback queued for rule v1 cannot sell a position the user re-armed as rule v3 —
+the guard answers `STALE_RULE` and the funds stay put (`test_protect_rejectsCallbackForAnOlderRuleVersion`).
+Settled rules free their mirror slot, so the 32-rule cap counts live rules rather than history.
 
 **Why one rule per user.** It makes the mirrored table cheap to reason about, keeps `react()`'s gas
 bounded, and removes the hard question of "which rule fires first" from the hot path. The cap

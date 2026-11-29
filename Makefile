@@ -1,4 +1,4 @@
-.PHONY: build test local snapshot deploy seed arm trigger latency video clean
+.PHONY: build test local snapshot deploy seed arm sync control trigger latency video clean all
 
 build:
 	forge build
@@ -21,6 +21,12 @@ seed:
 arm:
 	python3 ops/deploy.py rule
 
+sync:
+	python3 ops/deploy.py sync
+
+control:
+	python3 ops/deploy.py control
+
 trigger:
 	python3 ops/deploy.py trigger
 
@@ -29,6 +35,9 @@ latency:
 
 video:
 	python3 ops/build_video.py
+
+# One recorded demo run, in the only order that works (subscriptions before logs).
+all: build test deploy seed arm sync control trigger latency
 
 clean:
 	forge clean && rm -rf demo/frames demo/audio

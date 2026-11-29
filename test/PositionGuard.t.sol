@@ -19,7 +19,7 @@ contract PositionGuardTest is Test {
     address internal bob = makeAddr("bob");
     address internal lp = makeAddr("lp");
 
-    event RuleRegistered(address indexed user, uint256 amountWeth, uint256 stopPrice, uint256 timestamp);
+    event RuleRegistered(address indexed user, uint256 amountWeth, uint256 stopPrice, uint256 nonce, uint256 timestamp);
     event RuleCancelled(address indexed user, uint256 amountWeth, uint256 timestamp);
     event RuleProtected(
         address indexed user,
@@ -102,7 +102,7 @@ contract PositionGuardTest is Test {
         vm.startPrank(alice);
         guard.fund(2e18);
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleRegistered(alice, 2e18, 2_400e18, block.timestamp);
+        emit RuleRegistered(alice, 2e18, 2_400e18, 1, block.timestamp);
         guard.registerRule(2e18, 2_400e18);
         vm.stopPrank();
 
@@ -173,14 +173,14 @@ contract PositionGuardTest is Test {
         _armAlice();
         vm.prank(bob);
         vm.expectRevert();
-        guard.protect(reactive, alice, 0, 2_300e18);
+        guard.protect(reactive, alice, 0, 2_300e18, 1);
     }
 
     function test_protect_revertsForUnexpectedReactiveContract() public {
         _armAlice();
         vm.prank(proxy);
         vm.expectRevert(abi.encodeWithSelector(bytes4(keccak256("CallbackNotAuthorized(address,address)")), bob, reactive));
-        guard.protect(bob, alice, 0, 2_300e18);
+        guard.protect(bob, alice, 0, 2_300e18, 1);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -196,7 +196,7 @@ contract PositionGuardTest is Test {
         emit RuleProtected(alice, 2e18, expected, 2_300e18, minOut, block.timestamp);
 
         vm.prank(proxy);
-        guard.protect(reactive, alice, minOut, 2_300e18);
+        guard.protect(reactive, alice, minOut, 2_300e18, 1);
 
         assertEq(usdc.balanceOf(alice), expected);
         assertEq(guard.balance(alice), 0);
@@ -206,6 +206,35 @@ contract PositionGuardTest is Test {
         assertTrue(rule.executed);
     }
 
+    /// @dev A callback queued for an older rule must not execute the rule the user armed afterwards.
+    function test_protect_rejectsCallbackForAnOlderRuleVersion() public {
+        _armAlice(); // nonce 1
+
+        vm.prank(alice);
+        guard.cancelRule(); // nonce 2
+        vm.prank(alice);
+        guard.registerRule(2e18, 3_000e18); // nonce 3, a different stop
+        uint256 nonceNow = guard.ruleOf(alice).nonce;
+        assertEq(nonceNow, 3);
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleFailed(alice, 0, "STALE_RULE", block.timestamp);
+        vm.prank(proxy);
+        guard.protect(reactive, alice, 0, 2_300e18, 1); // the stale authorisation
+
+        assertEq(guard.balance(alice), 2e18); // nothing sold
+        assertEq(usdc.balanceOf(alice), 0);
+        PositionGuard.Rule memory rule = guard.ruleOf(alice);
+        assertTrue(rule.active);
+        assertEq(rule.stopPrice, 3_000e18);
+
+        // the current version still executes normally
+        vm.prank(proxy);
+        guard.protect(reactive, alice, 0, 3_000e18, nonceNow);
+        assertGt(usdc.balanceOf(alice), 0);
+        assertEq(guard.balance(alice), 0);
+    }
+
     function test_protect_emitsRuleFailedWhenNoActiveRule() public {
         vm.prank(alice);
         guard.fund(2e18);
@@ -213,7 +242,7 @@ contract PositionGuardTest is Test {
         vm.expectEmit(true, false, false, true, address(guard));
         emit RuleFailed(alice, 0, "NO_ACTIVE_RULE", block.timestamp);
         vm.prank(proxy);
-        guard.protect(reactive, alice, 0, 2_300e18);
+        guard.protect(reactive, alice, 0, 2_300e18, 1);
 
         assertEq(guard.balance(alice), 2e18);
     }
@@ -224,7 +253,7 @@ contract PositionGuardTest is Test {
         vm.expectEmit(true, false, false, true, address(guard));
         emit RuleFailed(alice, 2e18, "SWAP_REVERTED", block.timestamp);
         vm.prank(proxy);
-        guard.protect(reactive, alice, type(uint256).max, 2_300e18);
+        guard.protect(reactive, alice, type(uint256).max, 2_300e18, 1);
 
         assertEq(guard.balance(alice), 2e18);
         assertEq(guard.freeBalance(alice), 2e18);
@@ -238,7 +267,7 @@ contract PositionGuardTest is Test {
         guard.pause();
         vm.prank(proxy);
         vm.expectRevert(PositionGuard.Paused.selector);
-        guard.protect(reactive, alice, 0, 2_300e18);
+        guard.protect(reactive, alice, 0, 2_300e18, 1);
     }
 
     function test_pauseBlocksNewRules() public {

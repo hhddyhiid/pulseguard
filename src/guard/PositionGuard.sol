@@ -17,6 +17,7 @@ contract PositionGuard is AbstractCallback {
     struct Rule {
         uint256 amountWeth;
         uint256 stopPrice;
+        uint256 nonce;
         bool active;
         bool executed;
         uint64 updatedAt;
@@ -38,7 +39,7 @@ contract PositionGuard is AbstractCallback {
     event GuardUnpaused(uint256 timestamp);
     event Deposited(address indexed user, uint256 amount, uint256 balance, uint256 timestamp);
     event Withdrawn(address indexed user, uint256 amount, uint256 balance, uint256 timestamp);
-    event RuleRegistered(address indexed user, uint256 amountWeth, uint256 stopPrice, uint256 timestamp);
+    event RuleRegistered(address indexed user, uint256 amountWeth, uint256 stopPrice, uint256 nonce, uint256 timestamp);
     event RuleCancelled(address indexed user, uint256 amountWeth, uint256 timestamp);
     event RuleProtected(
         address indexed user,
@@ -152,11 +153,12 @@ contract PositionGuard is AbstractCallback {
 
         rule.amountWeth = amountWeth_;
         rule.stopPrice = stopPrice_;
+        rule.nonce += 1;
         rule.active = true;
         rule.executed = false;
         rule.updatedAt = uint64(block.timestamp);
 
-        emit RuleRegistered(msg.sender, amountWeth_, stopPrice_, block.timestamp);
+        emit RuleRegistered(msg.sender, amountWeth_, stopPrice_, rule.nonce, block.timestamp);
     }
 
     /// @notice Disarms the rule; the position stays in the guard and becomes withdrawable again.
@@ -164,6 +166,7 @@ contract PositionGuard is AbstractCallback {
         Rule storage rule = rules[msg.sender];
         require(rule.active, "no active rule");
         rule.active = false;
+        rule.nonce += 1;
         rule.updatedAt = uint64(block.timestamp);
         emit RuleCancelled(msg.sender, rule.amountWeth, block.timestamp);
     }
@@ -187,7 +190,9 @@ contract PositionGuard is AbstractCallback {
     /// @param user_ Position owner, chosen by the reactive contract.
     /// @param minOut_ Floor computed on the reactive side from its own mirrored venue reserves.
     /// @param triggerPrice_ Price (1e18-scaled USDC per WETH) that tripped the rule, kept for the audit trail.
-    function protect(address reactive_, address user_, uint256 minOut_, uint256 triggerPrice_)
+    /// @param nonce_ The rule version the reactive mirror decided on. A callback queued for an older rule
+    ///        cannot execute the one the user armed afterwards, even if the reactive side is behind.
+    function protect(address reactive_, address user_, uint256 minOut_, uint256 triggerPrice_, uint256 nonce_)
         external
         onlyServiceProvider
         onlyCallbackSender(reactive_)
@@ -199,6 +204,11 @@ contract PositionGuard is AbstractCallback {
         if (!rule.active) {
             // The mirror was ahead of us (rule cancelled after the callback was queued). Nothing to do.
             emit RuleFailed(user_, 0, "NO_ACTIVE_RULE", block.timestamp);
+            return;
+        }
+        if (rule.nonce != nonce_) {
+            // The user re-armed while this callback was in flight; the old authorisation is void.
+            emit RuleFailed(user_, 0, "STALE_RULE", block.timestamp);
             return;
         }
 

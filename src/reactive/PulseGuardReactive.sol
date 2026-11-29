@@ -44,6 +44,7 @@ contract PulseGuardReactive is AbstractReactive {
         address user;
         uint256 amountWeth;
         uint256 stopPrice;
+        uint256 nonce;
         RuleStatus status;
         uint64 pendingUntil;
     }
@@ -53,8 +54,10 @@ contract PulseGuardReactive is AbstractReactive {
     // ---------------------------------------------------------------------------------------------
 
     uint256 internal constant SYNC_TOPIC_0 = uint256(keccak256("Sync(uint256,uint256,uint256)"));
+    /// @dev Uniswap-V2 shaped venues publish reserves as `Sync(uint112,uint112)`; both shapes are accepted.
+    uint256 internal constant V2_SYNC_TOPIC_0 = uint256(keccak256("Sync(uint112,uint112)"));
     uint256 internal constant SWAP_TOPIC_0 = uint256(keccak256("Swap(address,address,uint256,uint256,uint256,uint256,uint256)"));
-    uint256 internal constant RULE_REGISTERED_TOPIC_0 = uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256)"));
+    uint256 internal constant RULE_REGISTERED_TOPIC_0 = uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_CANCELLED_TOPIC_0 = uint256(keccak256("RuleCancelled(address,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
         uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256)"));
@@ -271,8 +274,9 @@ contract PulseGuardReactive is AbstractReactive {
 
         uint256 topic0 = log_.topic0;
 
-        if (topic0 == SYNC_TOPIC_0 || topic0 == SWAP_TOPIC_0) {
-            if (_onReserves(log_, topic0 == SYNC_TOPIC_0)) {
+        if (topic0 == SYNC_TOPIC_0 || topic0 == SWAP_TOPIC_0 || topic0 == V2_SYNC_TOPIC_0) {
+            uint8 shape = topic0 == SWAP_TOPIC_0 ? 1 : (topic0 == V2_SYNC_TOPIC_0 ? 2 : 0);
+            if (_onReserves(log_, shape)) {
                 _evaluate();
             }
             return;
@@ -299,16 +303,21 @@ contract PulseGuardReactive is AbstractReactive {
     // ---------------------------------------------------------------------------------------------
 
     /// @dev Returns true when the mirror actually changed (and rules are worth re-evaluating).
-    function _onReserves(LogRecord memory log_, bool isSync) private returns (bool) {
+    /// @param shape 0 = our `Sync(uint256,uint256,uint256)`, 1 = our `Swap(...)`, 2 = V2 `Sync(uint112,uint112)`.
+    function _onReserves(LogRecord memory log_, uint8 shape) private returns (bool) {
         Venue storage venue = venues[log_.contractAddress];
         if (!venue.registered || venue.chainId != log_.chainId) return false;
 
         uint256 raw0;
         uint256 raw1;
-        if (isSync) {
+        if (shape == 0) {
             (raw0, raw1,) = abi.decode(log_.data, (uint256, uint256, uint256));
-        } else {
+        } else if (shape == 1) {
             (,, raw0, raw1,) = abi.decode(log_.data, (uint256, uint256, uint256, uint256, uint256));
+        } else {
+            (uint112 v0, uint112 v1) = abi.decode(log_.data, (uint112, uint112));
+            raw0 = uint256(v0);
+            raw1 = uint256(v1);
         }
 
         uint256 usdcReserve = venue.usdcIsToken0 ? raw0 : raw1;
@@ -332,7 +341,8 @@ contract PulseGuardReactive is AbstractReactive {
     /// @dev Returns true when a usable rule was mirrored (and is therefore worth evaluating immediately).
     function _onRuleRegistered(LogRecord memory log_) private returns (bool) {
         address user = address(uint160(log_.topic1));
-        (uint256 amountWeth, uint256 stopPrice,) = abi.decode(log_.data, (uint256, uint256, uint256));
+        (uint256 amountWeth, uint256 stopPrice, uint256 nonce,) =
+            abi.decode(log_.data, (uint256, uint256, uint256, uint256));
 
         if (amountWeth == 0 || stopPrice == 0) {
             emit RuleRejected(user, "INVALID_RULE");
@@ -351,6 +361,7 @@ contract PulseGuardReactive is AbstractReactive {
         rule.user = user;
         rule.amountWeth = amountWeth;
         rule.stopPrice = stopPrice;
+        rule.nonce = nonce;
         rule.status = RuleStatus.Armed;
         rule.pendingUntil = 0;
 
@@ -367,11 +378,10 @@ contract PulseGuardReactive is AbstractReactive {
         rule.status = status;
         rule.pendingUntil = 0;
 
-        if (status == RuleStatus.None) {
-            _removeRule(user);
-        } else if (status == RuleStatus.Failed) {
-            // A failed protection is terminal for the mirror: the user re-arms after checking the guard.
+        // Terminal rules free their mirror slot: the cap counts live rules, not history.
+        if (status == RuleStatus.None || status == RuleStatus.Done || status == RuleStatus.Failed) {
             emit RuleSettled(user, status, block.timestamp);
+            _removeRule(user);
         } else {
             emit RuleSettled(user, status, block.timestamp);
         }
@@ -445,8 +455,9 @@ contract PulseGuardReactive is AbstractReactive {
 
         uint256 minOut = PulseMath.applySlippage(expectedOut, slippageBps);
 
-        bytes memory payload =
-            abi.encodeWithSelector(PositionGuard.protect.selector, address(0), user_, minOut, triggerPrice_);
+        bytes memory payload = abi.encodeWithSelector(
+            PositionGuard.protect.selector, address(0), user_, minOut, triggerPrice_, rule_.nonce
+        );
 
         SYSTEM.requestCallbackV_1_0(
             ISystemContract.CallbackConfiguration_V_1_0({
@@ -517,11 +528,13 @@ contract PulseGuardReactive is AbstractReactive {
 
     function _subscribeVenue(uint256 chainId_, address pool_) private {
         SYSTEM.subscribe(chainId_, pool_, SYNC_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        SYSTEM.subscribe(chainId_, pool_, V2_SYNC_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.subscribe(chainId_, pool_, SWAP_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
     }
 
     function _unsubscribeVenue(uint256 chainId_, address pool_) private {
         SYSTEM.unsubscribe(chainId_, pool_, SYNC_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        SYSTEM.unsubscribe(chainId_, pool_, V2_SYNC_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.unsubscribe(chainId_, pool_, SWAP_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
     }
 
