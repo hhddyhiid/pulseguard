@@ -449,7 +449,15 @@ def audio_duration(path):
         out = subprocess.run([ffprobe, "-i", path, "-show_entries", "format=duration", "-of",
                               "default=nw=1:nk=1"], capture_output=True, text=True).stdout
         return float(out.strip())
-    raise RuntimeError("ffprobe not found")
+    # No ffprobe in this environment: ffmpeg itself prints the duration when probing an input.
+    probe = subprocess.run([ffmpeg, "-i", path], capture_output=True, text=True)
+    for line in probe.stderr.splitlines():
+        line = line.strip()
+        if line.startswith("Duration:"):
+            stamp = line.split("Duration:", 1)[1].split(",")[0].strip()
+            hours, minutes, seconds = stamp.split(":")
+            return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    raise RuntimeError(f"could not read the duration of {path}")
 
 
 def main():
