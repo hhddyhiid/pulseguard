@@ -186,6 +186,13 @@ stamps, gas per leg, the requested `protect(...)` arguments, the delivered ones,
     text = open(path).read()
     for marker, body in (("status", status), ("outcomes", outcomes), ("addresses", addresses), ("loop", loop)):
         text = replace(text, marker, body)
+    # The test count also appears in prose outside the generated blocks; keep those in step with the report.
+    import re
+
+    count = test_count()
+    if count:
+        text = re.sub(r"forge build \+ \d+ tests", f"forge build + {count} tests", text)
+        text = re.sub(r"\b\d+ tests \(forge\)", f"{count} tests (forge)", text)
     open(path, "w").write(text)
     print("README.md: status, outcomes, addresses and loop filled from the record")
 

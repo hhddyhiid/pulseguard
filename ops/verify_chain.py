@@ -93,6 +93,10 @@ PROTECTED = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256
 REQUESTED = topic("ProtectionRequested(address,uint256,uint256,address,uint256)")
 ANOMALY = topic("VenueAnomaly(address,uint256,uint256)")
 PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)")[2:10]
+# keccak("feeBps()")[:4] and keccak("getReserves()")[:4]: the pool's own fee, read from the chain rather than
+# taken from the record, so the control's counterfactual is recomputed with what the venue actually charges.
+FEE_BPS = "0x24a9d853"
+GET_RESERVES = "0x0902f1ac"
 PROTECT_ARGS = ("sender", "user", "minOut", "triggerPrice", "nonce", "attemptId", "observedAt", "decidedAt")
 
 
@@ -136,8 +140,17 @@ def receipt(url, tx_hash):
     return rpc(url, "eth_getTransactionReceipt", [tx_hash])
 
 
-def logs_of(entry, topic0):
-    return [log for log in entry.get("logs", []) if log["topics"][0].lower() == topic0.lower()]
+def logs_of(entry, topic0, emitter=None):
+    """Logs with this topic0, optionally only from the contract that should have emitted them."""
+    return [
+        log for log in entry.get("logs", [])
+        if log["topics"][0].lower() == topic0.lower()
+        and (emitter is None or log["address"].lower() == emitter.lower())
+    ]
+
+
+def call(to, data):
+    return rpc(BASE_RPC, "eth_call", [{"to": to, "data": data}, "latest"])
 
 
 def header(url, block_number):
@@ -172,9 +185,9 @@ def main():
     check("block", hexint(origin_receipt["blockNumber"]), origin["block"])
     check("gas used", hexint(origin_receipt["gasUsed"]), origin["gas"]["gasUsed"])
     check("sent to the ALPHA pool", origin_tx["to"].lower(), deployments["alpha_pool"].lower())
-    swap_logs = logs_of(origin_receipt, SWAP)
+    swap_logs = logs_of(origin_receipt, SWAP, deployments["alpha_pool"])
     if not swap_logs:
-        print("  [MISMATCH] the origin transaction emitted no Swap log")
+        print("  [MISMATCH] the origin transaction emitted no Swap log from the ALPHA pool")
         FAILURES.append("origin swap log")
     else:
         swap = words(swap_logs[0]["data"])
@@ -196,7 +209,7 @@ def main():
     if not asked:
         print("  [MISMATCH] the reactive transaction carried no protect(...) payload")
         FAILURES.append("reactive payload")
-    requests = logs_of(reactive_receipt, REQUESTED)
+    requests = logs_of(reactive_receipt, REQUESTED, deployments["reactive"])
     if not requests:
         print("  [MISMATCH] the Lasna transaction emitted no ProtectionRequested")
         FAILURES.append("ProtectionRequested")
@@ -234,7 +247,7 @@ def main():
             check(f"delivered payload {field} equals the request", got, want)
         check("the proxy filled in the reactive contract as sender", delivered["sender"].lower(), deployments["reactive"].lower())
 
-    protected = logs_of(callback_receipt, PROTECTED)
+    protected = logs_of(callback_receipt, PROTECTED, guard)
     if not protected:
         print("  [MISMATCH] the guard emitted no RuleProtected")
         FAILURES.append("RuleProtected")
@@ -270,10 +283,17 @@ def main():
     last_block = hexint(callback_receipt["blockNumber"])
     check("Base blocks between origin and callback", last_block - first_block, evidence["latencyMs"]["blocks"])
     first_ms, last_ms = stamp_ms(BASE_RPC, first_block), stamp_ms(BASE_RPC, last_block)
+    claimed = evidence["latencyMs"].get("measured")
     if first_ms is None or last_ms is None:
-        print("  [info] this node does not publish timestampMs; block distance only")
+        # The record makes a millisecond claim, so a node that will not publish the headers cannot support it:
+        # that is reported as unverified rather than passed silently.
+        if claimed is None:
+            print("  [info] this node does not publish timestampMs, and the record makes no millisecond claim")
+        else:
+            print("  [MISMATCH] the record claims a millisecond measurement but this RPC publishes no timestampMs")
+            FAILURES.append("timestampMs unavailable")
     else:
-        check("milliseconds between the two blocks (RPC timestampMs)", last_ms - first_ms, evidence["latencyMs"]["measured"])
+        check("milliseconds between the two blocks (RPC timestampMs)", last_ms - first_ms, claimed)
         print(f"  [info] {first_block} @ {first_ms} ms -> {last_block} @ {last_ms} ms")
     check("block-distance figure matches the record",
           (last_block - first_block) * BASE_BLOCK_MS, evidence["latencyMs"]["fromBlockDistance"])
@@ -287,7 +307,7 @@ def main():
         anomaly = run.get("anomaly") or {}
         if anomaly.get("tx"):
             anomaly_receipt = receipt(LASNA_RPC, anomaly["tx"])
-            anomaly_logs = logs_of(anomaly_receipt, ANOMALY)
+            anomaly_logs = logs_of(anomaly_receipt, ANOMALY, deployments["reactive"])
             check(f"  VenueAnomaly emitted by the Lasna transaction {anomaly['tx'][:10]}…", len(anomaly_logs) >= 1, True)
             if anomaly_logs:
                 emitted = words(anomaly_logs[0]["data"])
@@ -315,7 +335,8 @@ def main():
             else:
                 post = words(swap_logs[0]["data"])
                 usdc_reserve, weth_reserve = post[2], post[3]
-                fee = int(run.get("feeBps") or 30)
+                raw_fee = call(deployments["alpha_pool"], FEE_BPS)
+                fee = hexint(raw_fee) if raw_fee and raw_fee != "0x" else 30
                 in_after_fee = amount_weth * (10_000 - fee)
                 out = (in_after_fee * usdc_reserve) // (weth_reserve * 10_000 + in_after_fee)
                 check("  the guard's own floors would have allowed a fill at this price", out >= floor, True)
@@ -335,6 +356,20 @@ def main():
                      if entry["transactionHash"].lower() == anomaly["tx"].lower()]
             check("  no ProtectionRequested in the anomaly transaction", len(stain), 0)
 
+    print("\nAfter the control: was the venue actually restored?")
+    restore = next((entry for entry in deployments.get("controls") or []
+                    if "rebalance" in entry.get("step", "")), None)
+    if restore:
+        restore_receipt = receipt(BASE_RPC, restore["tx"])
+        check("the restore transaction's status", hexint(restore_receipt["status"]), 1)
+        for key in ("alpha_pool", "beta_pool"):
+            reserves = words(call(deployments[key], GET_RESERVES))
+            if len(reserves) >= 2 and reserves[1]:
+                price = reserves[0] * 10**12 * 10**18 // reserves[1]
+                print(f"  [info] {key} now quotes {price / 1e18:,.2f} mUSDC per mWETH")
+    else:
+        print("  [info] no restore transaction in the record")
+
     print("\nDeployed code")
     for name, url, key in (("PositionGuard", BASE_RPC, "guard"), ("PulsePool ALPHA", BASE_RPC, "alpha_pool"),
                            ("PulseGuardReactive", LASNA_RPC, "reactive")):
@@ -346,6 +381,10 @@ def main():
 
     print("\n" + ("All checks in this script match the record." if not FAILURES else
                   "Some checks do not match the record: " + ", ".join(FAILURES)))
+    print("Not checked here: the deployment's whole rule history, the reactive contract's debt and funding, the "
+          "callback proxy's upgrade authority, and whether the compiled source equals the deployed runtime bytes. "
+          "Those need the guard's event log, the system contract's storage and a local build; docs/JUDGE_GUIDE.md "
+          "says where each is read.")
     return 0 if not FAILURES else 1
 
 

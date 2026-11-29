@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Base Sepolia (84532) | `PulsePool` **ALPHA** | mUSDC + mWETH reserves | `Swap`, `Sync(uint256,uint256,uint256)` (+ the Uniswap-V2 `Sync(uint112,uint112)` shape on any added V2 pair) |
 | Base Sepolia (84532) | `PulsePool` **BETA** | mUSDC + mWETH reserves | same events |
-| Reactive Lasna (5318007) | `PulseGuardReactive` | mirror of both venues, mirror of every rule, attempt counters, cursor, telemetry | `ReservesUpdated`, `RuleMirrored`, `ProtectionRequested`, `VenueAnomaly`, `RuleAbandoned`, `CallbackRejected`, … plus a `CallbackRequest` on the system contract |
+| Reactive Lasna (5318007) | `PulseGuardReactive` | mirror of both venues, mirror of every rule, attempt counters, cursor, telemetry | `ReservesUpdated`, `RuleMirrored`, `ProtectionRequested`, `VenueAnomaly`, `VenueUncorroborated`, `RuleAbandonRequested`, `RuleAbandonUnacknowledged`, `CallbackRejected`, … plus a `CallbackRequest` on the system contract |
 | Base Sepolia (84532) | `PositionGuard` | user escrow, the authoritative rule | `RuleRegistered`, `RuleCancelled`, `RuleProtected`, `RuleFailed`, `RuleAttemptRefused`, `RuleAttemptDiscarded` |
 
 Two flows run in opposite directions, which is the part that makes the loop close:
@@ -61,7 +61,8 @@ The payload is `protect(sender, user, minOut, triggerPrice, nonce, attemptId, ob
 
 Each mirrored rule carries the guard's **version nonce** and the **attempt id** of the decision in flight.
 The nonce tells the guard "this decision is about the rule that is armed now" from "this is about a rule the
-user has since replaced" (the second case ends in `RuleFailed(…,"STALE_RULE")` with the money untouched). The
+user has since replaced" (the second case is answered with the non-terminal `RuleCallbackIgnored(…,"STALE_RULE")`,
+and the money is untouched). The
 attempt id tells it "this is a new decision" from "this is the same decision again", so a duplicate delivery
 cannot spend the user's attempt budget.
 

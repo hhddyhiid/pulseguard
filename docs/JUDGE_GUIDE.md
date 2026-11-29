@@ -88,13 +88,19 @@ A live dashboard that reads both chains over public RPC: https://check.amerb.com
 alone** - it talks to the two public RPCs with `urllib`, and the event topics it filters on are pinned
 constants in the file. Neither needs a wallet, a key or an account.
 
-**What the audit checks, and what it does not.** It checks the three pinned transactions: receipt status and
-gas, the origin `Swap` numbers, that the Lasna transaction embeds the origin hash and requested the exact
-payload, the eight decision arguments, the sender substitution, the `RuleProtected` fields (including the
-attempt id), the mUSDC transfer from the guard to the owner, the millisecond difference between the two Base
-block headers when the node publishes both, and the anomaly receipt with its counterfactual. Deployment-wide
-outcomes - every rule, every cancellation, every historical counter - are not re-derived by it; those are
-read from the guard's own event history, which is linked beside the outcome table in the README.
+**What the audit checks, and what it does not.** It checks the three pinned transactions, each event bound to
+the contract that should have emitted it: receipt status and gas, the origin `Swap` numbers from the ALPHA pool,
+that the Lasna transaction embeds the origin hash and requested the exact payload, the eight decision
+arguments, the sender substitution, the `RuleProtected` fields (including the attempt id), the mUSDC transfer
+from the guard to the owner, the millisecond difference between the two Base block headers (and it fails
+outright if the record claims that measurement and the node will not publish both), the control's anomaly
+receipt with its counterfactual recomputed from the swap log and the pool's own `feeBps()`, and the restore
+transaction's status.
+
+What it does **not** do: re-derive the deployment's whole rule history, the reactive contract's debt and
+funding, the callback proxy's upgrade authority, or whether the compiled source equals the deployed runtime
+bytes. Those are read from the guard's event log, the system contract's storage and a local build; the README's
+outcome table links the history, and `forge inspect` answers the last one.
 
 ## What we are least sure about (stated, not hidden)
 

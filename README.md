@@ -89,6 +89,25 @@ only after five owner retries because the callback gas limit was still the 300,0
 deployment.
 <!-- run:outcomes:end -->
 
+### What went wrong during this run (and is in the record)
+
+Between the control reaction and the origin trade the reactive contract's REACT reserve ran out: its debt at the
+system contract went from 0 to **0.0129 lREACT**, and the network stops calling `react()` while a contract is in
+debt. The owner's `depositTo(reactive)` of 0.25 lREACT
+(`0x34cd950df19b075c1962fbc2a74c2faf0dcf88d27f51c3384952a048d2ecb378`) cleared it, and the run continued. Two
+consequences are visible and stated here rather than hidden:
+
+* the ALPHA restoration log was emitted while the mirror was in debt, so the mirror never applied it. The origin
+  trade's own log carries the full post-trade reserves (2,322.41), so the decision that follows is
+  well-founded on that log alone - but the mirror did not see the restored 2,499.53 in between;
+* the deployment was seeded with 0.10 lREACT, which the control run alone was enough to exhaust. The same loop
+  needs about 0.25 more: every log the network delivers is billed, and ordinary pool activity is enough to spend
+  a shared balance.
+
+This is an operational cost of Reactive, not a hidden retry: the payment above is the first and only protection
+callback in the record, and no owner transaction touches the rule after the trade. A re-run would deposit before
+the control, which is what `ops/deploy.py fund` is for.
+
 Every hash below is on a public explorer, and `ops/latency.py` re-derives the three of them from the chain: it
 finds the Lasna transaction by the origin hash embedded in its payload, and the callback by the exact
 `protect(...)` payload Lasna asked for (user, `minOut`, trigger price, rule nonce, attempt id, observation
@@ -113,7 +132,7 @@ the brain is on another chain, and every side checks what it can see.**
 | Contract | Chain | Job |
 | --- | --- | --- |
 | `PulsePool` **ALPHA** | Base Sepolia | The execution venue: a constant-product pool (x·y=k, 30 bps) that emits `Swap` with the post-trade reserves and `Sync` on every reserve change. The price feed, with no oracle to trust. |
-| `PulsePool` **BETA** | Base Sepolia | A second venue for the same pair - the corroborating quote, and the pool the control run dislocates. |
+| `PulsePool` **BETA** | Base Sepolia | A second venue for the same pair - the corroborating quote, and the venue the control run leaves alone while ALPHA is pushed away from it. |
 | `PositionGuard` | Base Sepolia | Holds the user's escrowed WETH and the authoritative stop rule. Executes `protect()` only after its own verification, then reports `RuleProtected` / `RuleFailed` / `RuleAttemptRefused` / `RuleAttemptDiscarded` / `RuleCallbackIgnored` back to the reactive side. |
 | `PulseGuardReactive` | Reactive Lasna | Subscribes to 2 venues × (`Sync`, V2 `Sync`, `Swap`) + 7 guard events (**13 subscriptions, 10 event signatures**). Mirrors reserves and rules, prices the venue, requires a corroborating venue, evaluates rules on every log, computes `minOut`, numbers and requests callbacks, retries, and ends exhausted rules by asking the guard and waiting for its confirmation. |
 | `TestAsset` | Base Sepolia | 6-decimal mUSDC and 18-decimal mWETH, so the decimal normalisation is the real thing. |
@@ -219,7 +238,7 @@ stamps, gas per leg, the requested `protect(...)` arguments, the delivered ones,
 ## 5. Reproduce it
 
 ```bash
-./verify.sh                    # forge build + 141 tests + the whole loop on a local anvil chain
+./verify.sh                    # forge build + 147 tests + the whole loop on a local anvil chain
 make verify                    # the same three steps, where make is available
 python3 ops/verify_chain.py    # re-check the recorded transactions over plain RPC, no key needed
 ```
@@ -228,14 +247,16 @@ python3 ops/verify_chain.py    # re-check the recorded transactions over plain R
 alone**: it talks to the two public RPCs with `urllib`, and the event topics it filters on are pinned constants
 in the file. Neither needs a wallet, a key or an account.
 
-**What the audit covers, and what it does not.** `ops/verify_chain.py` checks the three pinned transactions:
-receipt status and gas, the origin `Swap` numbers, that the Lasna transaction embeds the origin hash and
-requested the exact payload, the eight decision arguments, the sender substitution, every `RuleProtected` field
-(including the attempt id the event now carries), the mUSDC transfer from the guard to the owner, the
-millisecond difference between the two Base block headers when the node publishes both, and the control's
-anomaly receipt plus its counterfactual. It does **not** re-derive the deployment's whole history: enumerating
-every rule, every cancellation and every historical counter is a job for the guard's own event log, which is
-linked beside the outcome table rather than claimed by this script.
+**What the audit covers, and what it does not.** `ops/verify_chain.py` checks the three pinned transactions,
+each event bound to the contract that should have emitted it: receipt status and gas, the origin `Swap` numbers
+from ALPHA, that the Lasna transaction embeds the origin hash and requested the exact payload, the eight
+decision arguments, the sender substitution, every `RuleProtected` field (including the attempt id the event
+now carries), the mUSDC transfer from the guard to the owner, the millisecond difference between the two Base
+block headers (it fails if the record claims that measurement and the node will not publish both), the
+control's anomaly receipt with its counterfactual recomputed from the swap log and the pool's own `feeBps()`,
+and the restore transaction's status. It does **not** re-derive the deployment's whole history, its debt and
+funding, or the proxy's upgrade authority: enumerating every rule and every historical counter is a job for the
+guard's own event log, which is linked beside the outcome table rather than claimed by this script.
 
 `./verify.sh` deploys the contracts on a local chain with the Reactive system contract mocked at `0x8888…8888`,
 arms a stop, dislocates the execution venue (the same discriminating control: under the stop, out of the band,
@@ -269,8 +290,9 @@ python3 ops/build_video.py         # render the demo video from deployments.json
 `ops/deploy.py contracts` sets `callbackGasLimit = 400_000` with `setCallbackGasLimit` after deploying the
 reactive contract, because **400,000 is what the recorded run used**; the contract's own default is 300,000,
 and at that default a Base Sepolia delivery was observed to be dropped and had to be retried by hand (that
-story is in `docs/run3/`). Deployment is idempotent and cached in `deployments.json`, so a run that dies half
-way can be repeated without paying for what already landed.
+story is in `docs/run3/`). Each step that **returned** is cached in `deployments.json`, so a run that dies
+between steps can be repeated without paying for what already landed; a step that died after it broadcast a
+transaction may have landed anyway, so check that address on the explorer before retrying it.
 
 Recording the video additionally needs `pip install -r requirements.txt` (Pillow + an ffmpeg build + edge-tts);
 nothing else in the repository does.
@@ -321,7 +343,7 @@ src/guard/PositionGuard.sol          vault + the second opinion on the paying ch
 src/reactive/PulseGuardReactive.sol  the brain: mirror, prices, rules, attempts, callbacks
 src/library/PulseMath.sol            closed-form price and swap maths, bounded
 src/reactive-lib/                    thin interfaces + AbstractReactive/AbstractCallback/Payer
-test/                                141 tests (forge), including adversarial paths
+test/                                147 tests (forge), including adversarial paths
 ops/                                 deploy, local demo, latency, chain audit, README fill, video, test report
 dashboard/                           static page that reads both chains over public RPC
 docs/                                architecture, judge guide, submission text, earlier runs
