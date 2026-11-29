@@ -163,9 +163,11 @@ guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., 
 ## 5. Reproduce it (optional)
 
 ```bash
-make verify      # build + {test_count()} tests + the whole loop, including the control, on a local chain
-python3 ops/verify_chain.py   # re-derive the recorded numbers from the chain, no key needed
+make verify                    # build + {test_count()} tests + the whole loop, including the control
+python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain, no key needed
 ```
+
+A live dashboard that reads both chains over public RPC: https://check.amerb.com/pulseguard/dashboard/
 
 `make verify` needs only Foundry. The testnet path is in the README (it needs testnet tokens, which is the
 only reason it is not part of `make verify`).

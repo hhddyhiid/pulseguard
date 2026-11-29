@@ -283,4 +283,8 @@ dashboard/                           static page that reads both chains over pub
 docs/                                architecture, judge guide, submission text, earlier runs
 ```
 
+A read-only dashboard that queries both chains over public RPC is served at
+https://check.amerb.com/pulseguard/dashboard/ and the 87-second demo at
+https://check.amerb.com/pulseguard/pulseguard-demo-v4.mp4.
+
 MIT licensed. No server, no key, no off-chain component runs anywhere.
