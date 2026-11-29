@@ -28,7 +28,8 @@ trader                ALPHA pool            Reactive Lasna            PositionGu
   │                       ├───── log ────────────▶│ react(log)             │
   │                       │                       │  mirror reserves       │
   │                       │                       │  price ALPHA           │
-  │                       │                       │  BETA agrees?  ── no ─▶ VenueAnomaly, stop here
+  │                       │                       │  BETA fresh & inside 10%?  ── no ─▶ VenueAnomaly /
+                    │                       │                             VenueUncorroborated, stop here
   │                       │                       │  rule #0 breached?     │
   │                       │                       │  minOut from mirror    │
   │                       │                       │  attemptId = n+1       │
@@ -112,8 +113,10 @@ by the user's `cancelRule()`, which never depends on the callback channel.
 
 `Pending` is what makes the system honest about a lost callback: without it a single dropped callback would
 leave a position silently unprotected forever, and with it a stuck rule is retried every `RETRY_COOLDOWN`
-(120 s) on the next log or on `poke()` — and after five issued attempts the mirror ends the rule on both
-chains instead of retrying for ever.
+(120 s) on the next log or on `poke()`. After five issued attempts the mirror stops trying and asks the guard to
+end the rule (`Abandoning`), re-asking at most three times; it keeps its own record - and the slot - until the
+guard's own end-of-rule event, a terminal event for that version, or the guard's `RuleCallbackIgnored
+("NO_ACTIVE_RULE")` says the rule is gone.
 
 ## Numbers and bounds
 
@@ -138,7 +141,8 @@ chains instead of retrying for ever.
 | --- | --- |
 | venue pool emits nothing new | mirror keeps the last reserves; no evaluation (nothing changed) |
 | a venue publishes zero / oversized reserves | its quote is invalidated (`VenueAnomaly`), not carried forward; the log watermark still advances |
-| a venue publishes a wild timestamp, or publishes none (a plain Uniswap-V2 `Sync`) | the stamp is dropped (`MalformedLog`); the reserves are mirrored but the venue is **not priced**, because a quote with no trustworthy publication time is how a late delivery becomes a fresh price. Nothing wraps, nothing reverts |
+| a venue publishes a wild timestamp | the stamp is dropped (`MalformedLog`) and the venue is **not priced**, because a quote with no trustworthy publication time is how a late delivery becomes a fresh price. Nothing wraps, nothing reverts |
+| a venue's log carries no timestamp at all (a plain Uniswap-V2 `Sync`) | its reserves are mirrored, the log is not reported as malformed, and the venue is **not priced** until it publishes a timestamped log - it can then be followed but not used as a price source |
 | the last usable quote is older than `MAX_QUOTE_AGE` | the venue is unpriced, so no rule can fire on it |
 | one venue dislocates from the others by more than 10% | `VenueAnomaly` for that comparison, and **no rule is evaluated**: a sale is never made into a dislocation |
 | every other venue has no fresh quote | `VenueUncorroborated`, and **no rule is evaluated**: a quiet venue is an absent vote, not consent |

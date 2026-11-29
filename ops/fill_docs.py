@@ -136,7 +136,8 @@ venue's price - in the Lasna transaction that consumed the dislocation
 
 ## 3. Confirm the mirror is real state, not a pass-through (20 s)
 
-Read the reactive contract on Lasna (any explorer or `cast`):
+Read the reactive contract on Lasna (any explorer, or `cast` - the numbers below are live reads, so unlike the
+audit script this part needs Foundry on PATH):
 
 ```
 venuesLength()          -> 2
@@ -242,7 +243,7 @@ PulseGuard - a cross-chain stop-loss that will not act on one venue's price
 Two Base Sepolia venues feed a Reactive Lasna contract that mirrors their reserves, requires the venues to
 agree before a stop can fire, computes the exact minOut floor and calls a guard that re-verifies the venue and
 the user's own floors on Base Sepolia before it sells. Recorded loop: {again}. Control: one venue pushed
-{(control.get('deviationBps') or 0) / 100:.1f}% through the stop while the other still quotes the market - no callback, no sale.
+{(control.get('deviationBps') or 0) / 100:.1f}% away from the other (of its own price), through the stop and still above the owner's floor - no callback, no sale.
 
 **Tags (as set on the Build page)**
 Crypto / Web3 · DeFi · Base · Reactive

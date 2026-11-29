@@ -18,11 +18,14 @@ made the decision**, and **neither chain trusts a single venue's quote**:
   answer can waste gas or withhold a sale; it cannot sell a position whose stop was never crossed, and cannot
   sell below the price the user wrote down.
 * **A sale needs a corroborated price, and corroboration is a quorum.** The trigger is the execution venue's
-  own quote, but it only counts while **at least one other venue publishes a fresh quote of its own inside
-  10%**. A venue that has gone quiet is an absent vote, not consent - so if the second quote is stale, absent
-  or unpriceable, nothing fires. A fresh venue further than 10% away is reported as `VenueAnomaly` and blocks
-  the sale the same way. A single pool pushed through the stop - the cheapest way to make a stop-loss dump a
-  position - produces no callback at all; the recorded control run does exactly that.
+  own quote crossing the stop, and it only counts while **at least one other venue publishes a fresh quote of
+  its own inside 10%**. Corroboration is a *band, not a second crossing*: the other venue does not have to be
+  under the stop too - it has to show that the execution venue's price is still a market price rather than a
+  number somebody pushed alone. A venue that has gone quiet is an absent vote, not consent, so a stale, absent
+  or unpriceable second quote stops the sale; a fresh quote further than 10% away is reported as
+  `VenueAnomaly` and blocks it the same way. Put the two together and a single pool pushed away from the market
+  produces no callback at all - the recorded control run is exactly that - while a crossing both venues still
+  agree on is what fires, which is the recorded payment.
 * **One decision, one attempt.** Every callback carries a rule version, a monotonically increasing attempt id
   and the time the venue published the price it was computed from. Re-delivering the same decision - by a
   retrying proxy, a replay, or a bug - changes nothing and spends none of the user's five attempts, and a
@@ -65,11 +68,11 @@ BETA pool: second venue     ─log─▶  requires another venue to agree,      
 | Tests | **147 passing** / 0 failing (`forge test`), including the adversarial ones |
 <!-- run:status:end -->
 
-The same loop was measured on the two earlier deployments too: six Base blocks, **1.20 s** (`docs/run3/`) and
-five blocks, **1.00 s** (`docs/run4/`). Three deployments, three automatic payments, 1.00 s, 1.20 s and 1.00 s
-again - and the oldest one needed no owner retry once its callback gas limit was 400,000. This run is the first
-one whose corroboration rule is a real quorum (see §6 for what that changes) and the first whose control was
-built so that the guard's own floors would have allowed the fill it refused.
+The same loop was measured on the two earlier deployments too: six Base blocks, **1.20 s** (`docs/run4/`'s
+predecessor, `docs/run3/`) and five blocks, **1.00 s** (`docs/run4/`). Three deployments, three automatic
+payments, 1.20 s, 1.00 s and 1.00 s again - and the oldest one needed no owner retry once its callback gas limit
+was 400,000. This run is the first one whose corroboration rule is a real quorum (see §6) and the first whose
+control was built so that the guard's own floors would have allowed the fill it refused.
 
 <!-- run:outcomes:begin -->
 ### Every outcome on this deployment
@@ -284,7 +287,9 @@ python3 ops/deploy.py trigger      # refresh BETA, then ALPHA's own quote crosse
 python3 ops/latency.py             # tie the three legs together by their content, write evidence.json
 python3 ops/verify_chain.py        # re-derive every number from the chain
 python3 ops/fill_readme.py         # rewrite the run tables in this README from the record
+cp deployments.json evidence.json dashboard/   # the dashboard reads the current manifest, not an archive
 python3 ops/build_video.py         # render the demo video from deployments.json + evidence.json
+python3 ops/fill_docs.py           # regenerate the judge guide and the submission copy from the record
 ```
 
 `ops/deploy.py contracts` sets `callbackGasLimit = 400_000` with `setCallbackGasLimit` after deploying the
@@ -331,7 +336,7 @@ nothing else in the repository does.
   and silent for an address that never registered, and the mirror ignores version 0, but a user with a real
   rule can still make Lasna process a re-announcement once a minute, and ordinary pool trades still produce
   the `Swap`/`Sync` logs the mirror is subscribed to. Cost isolation between users is a production concern.
-* `docs/run1/`, `docs/run2/` and `docs/run3/` keep the earlier runs, including the bugs they exposed (a
+* `docs/run1/`, `docs/run2/`, `docs/run3/` and `docs/run4/` keep the earlier runs, including the bugs they exposed (a
   stale-callback race, a packed private key, a terminal event the mirror could discard, an attempt budget a
   duplicated delivery could spend, a demo that trusted its own arithmetic) and what fixed them.
 

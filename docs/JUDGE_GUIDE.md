@@ -43,7 +43,8 @@ venue's price - in the Lasna transaction that consumed the dislocation
 
 ## 3. Confirm the mirror is real state, not a pass-through (20 s)
 
-Read the reactive contract on Lasna (any explorer or `cast`):
+Read the reactive contract on Lasna (any explorer, or `cast` - the numbers below are live reads, so unlike the
+audit script this part needs Foundry on PATH):
 
 ```
 venuesLength()          -> 2

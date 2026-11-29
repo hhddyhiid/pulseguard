@@ -97,6 +97,7 @@ PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint25
 # taken from the record, so the control's counterfactual is recomputed with what the venue actually charges.
 FEE_BPS = "0x24a9d853"
 GET_RESERVES = "0x0902f1ac"
+RULE_OF = "0x05a11b37"  # ruleOf(address): amountWeth, stopPrice, nonce, slippage, minOutAbsolute, ...
 PROTECT_ARGS = ("sender", "user", "minOut", "triggerPrice", "nonce", "attemptId", "observedAt", "decidedAt")
 
 
@@ -264,6 +265,8 @@ def main():
             check("RuleProtected attemptId (the event carries it)", attempt_id_event, evidence["guard"]["attemptId"])
             if asked:
                 check("RuleProtected attemptId equals the scheduled calldata's", attempt_id_event, asked["attemptId"])
+        check("RuleProtected minOut (the effective floor) equals the record", effective_min_out,
+              evidence["guard"].get("effectiveMinOut"))
         check("effective floor is at least the requested floor", effective_min_out >= evidence["guard"]["requestedMinOut"], True)
         check("the fill is at or above the effective floor", amount_out >= effective_min_out, True)
         received = 0
@@ -336,9 +339,21 @@ def main():
                 post = words(swap_logs[0]["data"])
                 usdc_reserve, weth_reserve = post[2], post[3]
                 raw_fee = call(deployments["alpha_pool"], FEE_BPS)
-                fee = hexint(raw_fee) if raw_fee and raw_fee != "0x" else 30
+                fee = hexint(raw_fee) if raw_fee and raw_fee != "0x" else None
+                if fee is None:
+                    print("  [MISMATCH] could not read the venue's feeBps() for the counterfactual")
+                    FAILURES.append("control fee")
+                    fee = 30
                 in_after_fee = amount_weth * (10_000 - fee)
                 out = (in_after_fee * usdc_reserve) // (weth_reserve * 10_000 + in_after_fee)
+                check("  the counterfactual payout equals the record", out, run.get("wouldPay"))
+                # The floor the guard itself would have applied, from its own rule (read on chain) and from the
+                # quote this log produced - not from numbers typed into the manifest.
+                rule_words = words(call(deployments["guard"], RULE_OF + "0" * 24 + user[2:]))
+                if len(rule_words) >= 5:
+                    slippage, absolute = rule_words[3], rule_words[4]
+                    floor_now = max(out * (10_000 - slippage) // 10_000, absolute)
+                    check("  the effective floor equals the record", floor_now, run.get("effectiveFloor"))
                 check("  the guard's own floors would have allowed a fill at this price", out >= floor, True)
                 if out < floor:
                     print(f"  [info] the pool would have paid {out} against the user's floor {floor}")
@@ -381,7 +396,7 @@ def main():
 
     print("\n" + ("All checks in this script match the record." if not FAILURES else
                   "Some checks do not match the record: " + ", ".join(FAILURES)))
-    print("Not checked here: the deployment's whole rule history, the reactive contract's debt and funding, the "
+    print("Not checked here: the historical fires() counter, the deployment's whole rule history, the reactive contract's debt and funding, the "
           "callback proxy's upgrade authority, and whether the compiled source equals the deployed runtime bytes. "
           "Those need the guard's event log, the system contract's storage and a local build; docs/JUDGE_GUIDE.md "
           "says where each is read.")

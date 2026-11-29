@@ -11,7 +11,7 @@ PulseGuard - a cross-chain stop-loss that will not act on one venue's price
 Two Base Sepolia venues feed a Reactive Lasna contract that mirrors their reserves, requires the venues to
 agree before a stop can fire, computes the exact minOut floor and calls a guard that re-verifies the venue and
 the user's own floors on Base Sepolia before it sells. Recorded loop: 1.00 s from the origin trade to the payment, measured from the two Base block headers' own timestampMs fields (1795963499600 -> 1795963500600, 5 blocks). Control: one venue pushed
-13.7% through the stop while the other still quotes the market - no callback, no sale.
+13.7% away from the other (of its own price), through the stop and still above the owner's floor - no callback, no sale.
 
 **Tags (as set on the Build page)**
 Crypto / Web3 · DeFi · Base · Reactive

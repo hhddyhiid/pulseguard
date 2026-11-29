@@ -183,7 +183,7 @@ def card_architecture(dep, ev):
 def card_control(dep, ev):
     image, draw = canvas()
     kicker(draw, "the control · a dislocated venue is refused")
-    draw.text((110, 140), "Push one pool down. Nothing sells.", font=font(58, bold=True), fill=TEXT)
+    draw.text((110, 140), "One venue, pushed off the other. Nothing sells.", font=font(54, bold=True), fill=TEXT)
     run = (dep.get("controlRuns") or [{}])[-1]
     alpha = (run.get("alphaPrice") or 0) / 1e18
     beta = (run.get("betaPrice") or 0) / 1e18
@@ -194,8 +194,10 @@ def card_control(dep, ev):
     draw.text((140, 278), "after the trade", font=font(26), fill=MUTED)
     draw.text((140, 330), f"ALPHA  {fmt(alpha)}  mUSDC per mWETH", font=font(40, mono=True), fill=DANGER)
     draw.text((140, 396), f"BETA   {fmt(beta)}  mUSDC per mWETH", font=font(40, mono=True), fill=GREEN)
-    draw.text((140, 456), f"{fmt(deviation, 1)}% of ALPHA, and ALPHA is under the {fmt(stop, 0)} stop",
-              font=font(28), fill=MUTED)
+    below_stop = ((stop - alpha) / stop * 100) if stop else 0
+    draw.text((140, 456), f"{fmt(deviation, 1)}% away from BETA (of ALPHA's own price), "
+                          f"{fmt(below_stop, 1)}% below the {fmt(stop, 0)} stop",
+              font=font(26), fill=MUTED)
 
     panel(draw, [110, 530, 1810, 748], fill=PANEL_2)
     draw.text((140, 556), "what the reactive contract did", font=font(26), fill=MUTED)
@@ -203,9 +205,9 @@ def card_control(dep, ev):
                           f"{run.get('firesFinal', 0)} at the end", font=font(34, mono=True), fill=TEXT)
     draw.text((140, 656), "no callback: a sale needs a fresh quote from another venue within 10%",
               font=font(25), fill=MUTED)
-    draw.text((140, 698), f"and the guard's own floors would have allowed it - the pool paid "
+    draw.text((140, 698), f"the guard's own floors would have allowed it: the pool would have paid "
                           f"{(run.get('wouldPay') or 0) / 1e6:,.2f} mUSDC against a floor of "
-                          f"{(run.get('effectiveFloor') or 0) / 1e6:,.2f}", font=font(24), fill=MUTED)
+                          f"{(run.get('effectiveFloor') or 0) / 1e6:,.2f}", font=font(23), fill=MUTED)
 
     anomaly = run.get("anomaly") or {}
     panel(draw, [110, 778, 1810, 916], fill=(10, 12, 18))
@@ -282,7 +284,7 @@ def card_latency(dep, ev):
     draw.text((140, 688), "what the guard re-checked before it sold", font=font(28, bold=True), fill=WARN)
     lines = [
         f"fill {fmt((guard.get('amountOut') or 0) / 1e6)} mUSDC   ≥   floor {fmt((guard.get('effectiveMinOut') or 0) / 1e6)} mUSDC",
-        "the floor is the highest of Lasna's request, the venue's live quote and the user's own absolute floor",
+        "the floor is the highest of Lasna's request, the venue's live quote less the user's tolerance, and the user's absolute floor",
         "the venue on Base Sepolia is under the stop right now, not just on Lasna",
         "the decision is seconds old, the price behind it is inside its own freshness window",
     ]
@@ -355,12 +357,12 @@ def narration(dep, ev):
         "A stop-loss is a promise about time. Today that promise is somebody's bot: a keeper you pay, a "
         "server that holds your key, or one thin pool that anybody can push down for a single block.",
         # 02 - architecture (about 12 s)
-        "PulseGuard moves the promise on-chain. Two Base Sepolia pools publish their reserves in their own "
-        "swap logs. A reactive contract on Lasna mirrors both, and a guard on Base holds the position.",
+        "PulseGuard moves it on-chain. Two Base Sepolia pools publish their reserves in their swap logs; a "
+        "reactive contract on Lasna mirrors both, and a guard on Base holds the position.",
         # 03 - control (about 15 s)
-        f"First, the attack. One venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent below the "
-        f"other, through the {stop:,.0f} stop, and still above the owner's floor. Lasna reports the dislocation "
-        "and asks for no callback. Nothing is sold, and the rule stays armed.",
+        f"First, the attack. One venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent away from the "
+        f"other, through the {stop:,.0f} stop, still above the owner's floor - the guard would have paid. Lasna "
+        "reports the dislocation and asks for no callback: nothing sells, and the rule stays armed.",
         # 04 - transactions (about 15 s)
         "Then the real signal. One: the execution venue's quote crosses the stop. Two, on Lasna: another "
         "venue's fresh quote is inside ten percent, so the callback is requested. Three: the guard sells and "

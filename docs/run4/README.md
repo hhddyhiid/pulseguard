@@ -23,6 +23,8 @@ rules behind it (the cursor now advances for every attempt, not only for the one
 
 The files in this folder are the untouched `deployments.json` and `evidence.json` from that deployment, so a
 reader can check the claims above against the same records the review saw. The control run archived here pushed
-ALPHA to 2,163.78 (13.4% of ALPHA below BETA); at that price the guard's own absolute floor would *also* have
-refused the fill, which is why the current run's control stops at 2,199.39 - out of the band, under the stop,
-and still above the owner's floor.
+ALPHA to 2,163.78: **13.44% measured against BETA, which is 15.54% of ALPHA's own price** - the contract
+measures the band against ALPHA, so 15.54% is the figure to compare with its 10% limit. At that price the
+guard's own absolute floor would *also* have refused the fill (the pool would have paid about 4,216 mUSDC
+against a 4,280.12 floor), which is why the current run's control stops at 2,199.39 - out of the band, under
+the stop, and still above the owner's floor.
