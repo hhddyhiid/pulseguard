@@ -10,6 +10,7 @@ so a number cannot drift from the record while the record stays where the chain 
 
 import json
 import os
+import re
 import subprocess
 import time
 
@@ -45,10 +46,15 @@ def hkt(ts):
 
 
 def test_count():
+    """Number of passing tests, read from the report's headline ("**105 passed / 0 failed**")."""
     try:
         head = open(os.path.join(ROOT, "TEST_REPORT.md")).read(400)
-        for token in head.replace("|", " ").replace(",", " ").split():
-            if token.isdigit() and int(token) > 20:
+        m = re.search(r"(\d+)\s+passed", head)
+        if m:
+            return int(m.group(1))
+        # fall back to the first number in the headline that is not the failure count
+        for token in re.findall(r"\d+", head.split("\n")[2] if len(head.split("\n")) > 2 else head):
+            if int(token) > 20:
                 return int(token)
     except OSError:
         pass

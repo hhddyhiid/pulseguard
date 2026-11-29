@@ -53,13 +53,13 @@ from those reserves at fire time, and the rule table is empty because the protec
    paying chain the authority: rule version, decision age measured from the trigger, the venue's own spot
    price, the user's own slippage floor, atomic payout.
 3. `src/amm/PulsePool.sol` — the venue; every trade emits `Swap` carrying the post-trade reserves.
-4. `test/` — 0 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
+4. `test/` — 105 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
    their own events be the only channel between them (cancel, re-arm, a late callback, a manipulated venue).
 
 ## 5. Reproduce it (optional)
 
 ```bash
-make verify      # build + 0 tests + the whole loop, including the control, on a local chain
+make verify      # build + 105 tests + the whole loop, including the control, on a local chain
 ```
 
 `make verify` needs only Foundry. The testnet path is in the README (it needs testnet tokens, which is the

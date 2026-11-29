@@ -54,7 +54,7 @@ BETA pool: second venue     ─log─▶  every armed rule, computes minOut,    
 | Callback | the proxy delivers `protect()`; the guard verifies the venue on Base Sepolia, sells the escrowed 2 mWETH for **4,529.43 mUSDC** and pays the owner |
 | Full loop | **1.20 s** from the trade to the payment (6 Base blocks × 200 ms); the explorer's own millisecond timestamps read 1200 ms |
 | Control run | 5 mWETH into the second venue: 2,221.59 vs 2,502.97 (11.2% away, below the 2,400 stop) → `fires()` unchanged, `VenueAnomaly` on Lasna |
-| Tests | **0 passing**, including the adversarial ones (`forge test`) |
+| Tests | **105 passing** / 0 failing (`forge test`), including the adversarial ones |
 
 Every hash below is on a public explorer, and `ops/latency.py` re-derives the three of them from the
 chain — it finds the Lasna transaction by the origin hash embedded in its payload and the callback by
@@ -155,8 +155,9 @@ explorer's millisecond timestamps, gas per leg, and the guard's decoded event (`
 ## 5. Reproduce it
 
 ```bash
-make verify      # forge build + 0 tests + the whole loop on a local anvil chain
+make verify      # forge build + 105 tests + the whole loop on a local anvil chain
 ./verify.sh      # the same three steps, for a box without make
+python3 ops/verify_chain.py   # re-check the three recorded transactions over plain RPC, no key needed
 ```
 
 `make verify` needs only Foundry (`forge`, `cast`, `anvil`). It deploys the four contracts on a local
@@ -208,7 +209,7 @@ src/guard/PositionGuard.sol       vault + the second opinion on the paying chain
 src/reactive/PulseGuardReactive.sol  the brain: mirror, prices, rules, callbacks
 src/library/PulseMath.sol         closed-form price and swap maths, bounded
 src/reactive-lib/                 thin interfaces + AbstractReactive/AbstractCallback/Payer
-test/                             0 tests (forge), including adversarial paths
+test/                             105 tests (forge), including adversarial paths
 ops/                              deploy, local demo, latency, video, test report
 dashboard/                        static page that reads both chains over public RPC
 docs/                             architecture, judge guide, submission text, earlier runs
