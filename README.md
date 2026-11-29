@@ -56,6 +56,13 @@ BETA pool: second venue     ─log─▶  every armed rule, computes minOut,    
 | Control run | 5 mWETH into the second venue: 2,221.59 vs 2,502.97 (11.2% away, below the 2,400 stop) → `fires()` unchanged, `VenueAnomaly` on Lasna |
 | Tests | **105 passing** / 0 failing (`forge test`), including the adversarial ones |
 
+The same deployment also holds the two earlier attempts, and they are part of the record rather than hidden:
+an earlier rule was cancelled by the owner before it filled, and the rule before the recorded one crossed at
+11:10 and paid at 11:27 (980.6 s, tx `0xa566eac3…a9251b`) only after the owner retried the callback request,
+because the callback gas limit was still 300,000. The run above is the third rule; with the limit raised to
+400,000 it needed no manual step. Both `RuleProtected` events are on Base Sepolia (blocks 65,148,982 and
+65,149,681), so a judge can see for themselves what the headline number is and is not.
+
 Every hash below is on a public explorer, and `ops/latency.py` re-derives the three of them from the
 chain — it finds the Lasna transaction by the origin hash embedded in its payload and the callback by
 the user and `minOut` in the guard's own `RuleProtected` event, so no number here depends on notes.
