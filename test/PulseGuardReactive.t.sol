@@ -727,18 +727,21 @@ contract PulseGuardReactiveTest is Test {
     function test_exhaustedAttemptsEndTheRuleWithAnAbandon() public {
         _registerRule(bob, 2e18, 2_400e18);
 
-        uint256 i = 0;
-        while (reactive.ruleAt(0).attempts < reactive.MAX_DELIVERY_ATTEMPTS()) {
+        // Each round starts the price below the stop (2,350 against BETA's 2,500: inside the 10% band) and
+        // moves the reserves by a token so the log is not read as a duplicate, so every round is one
+        // attempt. Spending the budget is what this test is about, so the rounds are counted rather than
+        // found by walking a curve - a walk here needs thousands of logs, which a block gas limit rightly
+        // refuses and which made this test pass or fail by toolchain.
+        for (uint256 i = 1; i <= reactive.MAX_DELIVERY_ATTEMPTS(); i++) {
             vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
-            i++;
-            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(194_000 - i) * 1e6, (81 + i) * 1e16);
+            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(235_000 - i) * 1e6, 100e18);
         }
         assertEq(reactive.ruleAt(0).attempts, reactive.MAX_DELIVERY_ATTEMPTS());
         assertEq(sys.abandonRequests(), 0);
 
         // the sixth round has no budget left: the rule is ended on both chains instead of retried for ever
         vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
-        _swap(poolA, BASE_SEPOLIA, 1e18, 193_000e6, 82e18);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 234_994e6, 100e18);
 
         assertEq(reactive.rulesLength(), 0);
         assertEq(sys.abandonRequests(), 1);
