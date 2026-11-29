@@ -83,7 +83,10 @@ contract PositionGuard is AbstractCallback {
         payable
         AbstractCallback(callbackProxy_, callbackSender_)
     {
-        if (callbackSender_ == address(0) || address(weth_) == address(0) || address(usdc_) == address(0)) {
+        if (
+            address(callbackProxy_) == address(0) || callbackSender_ == address(0) || address(weth_) == address(0)
+                || address(usdc_) == address(0) || address(weth_) == address(usdc_)
+        ) {
             revert ZeroAddress();
         }
         owner = msg.sender;
@@ -102,7 +105,7 @@ contract PositionGuard is AbstractCallback {
         if (pool != address(0)) revert PoolAlreadySet();
         pool = pool_;
         // The guard is the one holding the escrowed WETH, so it approves the venue once, here.
-        weth.approve(pool_, type(uint256).max);
+        if (!weth.approve(pool_, type(uint256).max)) revert TransferFailed();
         emit PoolSet(pool_, block.timestamp);
     }
 

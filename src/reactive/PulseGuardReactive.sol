@@ -38,6 +38,9 @@ contract PulseGuardReactive is AbstractReactive {
         uint256 usdcReserve;
         uint256 wethReserve;
         uint64 updatedAt;
+        /// @dev Newest origin (block, logIndex) applied, so a late-arriving older log cannot roll the mirror back.
+        uint64 lastBlock;
+        uint64 lastIndex;
     }
 
     struct Rule {
@@ -121,6 +124,8 @@ contract PulseGuardReactive is AbstractReactive {
     event ReactiveUnpaused(uint256 timestamp);
     event RuleMirrored(address indexed user, uint256 amountWeth, uint256 stopPrice);
     event RuleRejected(address indexed user, string reason);
+    /// @dev A subscribed topic arrived with a payload length we cannot decode; it is dropped, not reverted.
+    event MalformedLog(address indexed source, uint256 topic0, uint256 length);
     event RuleSettled(address indexed user, RuleStatus status, uint256 timestamp);
     event ProtectionRequested(
         address indexed user, uint256 triggerPrice, uint256 minOut, address execPool, uint256 timestamp
@@ -193,7 +198,8 @@ contract PulseGuardReactive is AbstractReactive {
         require(pool_ != address(0), "pool");
         require(!venues[pool_].registered, "registered");
         require(feeBps_ < PulseMath.BPS, "fee");
-        require(usdcScale_ > 0, "scale");
+        require(usdcScale_ > 0 && usdcScale_ <= 1e18, "scale");
+        require(chainId_ != 0, "chain");
 
         venues[pool_] = Venue({
             chainId: chainId_,
@@ -204,7 +210,9 @@ contract PulseGuardReactive is AbstractReactive {
             registered: true,
             usdcReserve: 0,
             wethReserve: 0,
-            updatedAt: 0
+            updatedAt: 0,
+            lastBlock: 0,
+            lastIndex: 0
         });
         venueList.push(pool_);
 
@@ -235,6 +243,7 @@ contract PulseGuardReactive is AbstractReactive {
     /// @notice The venue whose reserves price the protection swap and whose price is the reference point.
     function setExecPool(address pool_) external onlyOwner {
         require(venues[pool_].registered, "unknown venue");
+        require(destChainId == 0 || venues[pool_].chainId == destChainId, "wrong chain");
         execPool = pool_;
         emit ExecPoolSet(pool_);
     }
@@ -308,6 +317,18 @@ contract PulseGuardReactive is AbstractReactive {
         Venue storage venue = venues[log_.contractAddress];
         if (!venue.registered || venue.chainId != log_.chainId) return false;
 
+        // A malformed log with a subscribed topic must never revert react(): a revert is still billed and
+        // pushes the contract towards debt, which silently stops every later reaction.
+        uint256 expected = shape == 2 ? 64 : (shape == 0 ? 96 : 160);
+        if (log_.data.length != expected) {
+            emit MalformedLog(log_.contractAddress, log_.topic0, log_.data.length);
+            return false;
+        }
+
+        // Logs can arrive out of order relative to the order they were written on the origin chain.
+        if (log_.blockNumber < venue.lastBlock) return false;
+        if (log_.blockNumber == venue.lastBlock && log_.logIndex <= venue.lastIndex) return false;
+
         uint256 raw0;
         uint256 raw1;
         if (shape == 0) {
@@ -333,6 +354,8 @@ contract PulseGuardReactive is AbstractReactive {
         venue.usdcReserve = usdcReserve;
         venue.wethReserve = wethReserve;
         venue.updatedAt = uint64(block.timestamp);
+        venue.lastBlock = uint64(log_.blockNumber);
+        venue.lastIndex = uint64(log_.logIndex);
 
         emit ReservesUpdated(log_.contractAddress, usdcReserve, wethReserve, block.timestamp);
         return true;
@@ -341,6 +364,10 @@ contract PulseGuardReactive is AbstractReactive {
     /// @dev Returns true when a usable rule was mirrored (and is therefore worth evaluating immediately).
     function _onRuleRegistered(LogRecord memory log_) private returns (bool) {
         address user = address(uint160(log_.topic1));
+        if (log_.data.length != 128) {
+            emit MalformedLog(guard, log_.topic0, log_.data.length);
+            return false;
+        }
         (uint256 amountWeth, uint256 stopPrice, uint256 nonce,) =
             abi.decode(log_.data, (uint256, uint256, uint256, uint256));
 

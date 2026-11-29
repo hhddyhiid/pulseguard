@@ -326,7 +326,7 @@ def card_numbers(dep, ev):
 def card_tests(dep, ev):
     image, draw = canvas()
     kicker(draw, "craft · tests")
-    draw.text((110, 130), "71 tests, zero failing", font=font(58, bold=True), fill=TEXT)
+    draw.text((110, 130), "77 tests, zero failing", font=font(58, bold=True), fill=TEXT)
     columns = [
         ("PulseMath", ["price / quote formulas", "revert paths", "fuzz: never drain a reserve", "fuzz: sqrt is a floor"]),
         ("PulsePool", ["LP accounting + locked minimum", "proportional add / remove", "slippage + deadline reverts",
@@ -346,7 +346,7 @@ def card_tests(dep, ev):
 
     panel(draw, [110, 740, 1810, 900], fill=(10, 12, 18))
     draw.text((140, 770), "$ forge test", font=font(26, mono=True), fill=MUTED)
-    draw.text((140, 812), "Ran 4 test suites: 71 tests passed, 0 failed, 0 skipped (71 total tests)",
+    draw.text((140, 812), "Ran 4 test suites: 77 tests passed, 0 failed, 0 skipped (77 total tests)",
               font=font(28, mono=True), fill=GREEN)
     draw.text((140, 856), "TEST_REPORT.md lists every test with its gas cost", font=font(24, mono=True), fill=MUTED)
     footer(draw)

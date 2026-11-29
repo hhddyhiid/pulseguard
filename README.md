@@ -1,11 +1,25 @@
-# PulseGuard — a cross-chain stop-loss that actually fires
+# PulseGuard — a stop-loss that refuses a manipulated price
 
 **Reactive Omni Buildathon · track: Every Second Counts · Base Sepolia ⇄ Reactive Lasna**
 
-A stop-loss that lives on Reactive Network. A trade on a Base Sepolia venue moves a price; seconds
-later the position sitting in a guard is exited into stablecoins, with a slippage floor the reactive
-contract computed itself from reserves it mirrored log by log. No keeper bot, no backend,
-no oracle service — just event logs, a reactive contract that does real arithmetic, and a callback.
+Most on-chain stop-losses trust one price. This one asks a harder question first: *is the price lying?*
+A trade on one Base Sepolia venue moves its quote; seconds later a position held in a guard is exited
+into stablecoins, with a slippage floor the reactive contract computed itself from reserves it mirrored
+log by log — **and only if the quote it acted on survived a cross-venue credibility check**. No keeper
+bot, no backend, no oracle service: event logs, a contract that does real arithmetic on another chain,
+and a callback.
+
+The three things that make it more than a trigger:
+
+* **It can refuse.** Every venue is priced against the execution venue; a pool quoting more than 10%
+  away is treated as manipulated and ignored (`VenueAnomaly`). During the recorded run a 5 mWETH dump
+  into the second venue moved it 11.4% away and fired **nothing**; the control transaction is in
+  `deployments.json` next to the one that did fire.
+* **The number it acts on is computed, not passed in.** `minOut` comes from the mirrored reserves of the
+  execution venue at fire time, so the exit cannot be sandwiched into nothing.
+* **A late callback cannot move a newer decision.** Each rule carries a version nonce; a callback queued
+  for rule v1 cannot sell a position the user re-armed as rule v3 — the guard answers `STALE_RULE` and
+  the funds stay put.
 
 > **In a hurry? [`docs/JUDGE_GUIDE.md`](docs/JUDGE_GUIDE.md) walks the three on-chain transactions in two minutes.**
 
@@ -14,21 +28,21 @@ Base Sepolia (200ms blocks)          Reactive Lasna (1s, instant finality)   Bas
 ───────────────────                  ────────────────────────────────────    ────────────
 ALPHA pool: someone sells WETH       PulseGuardReactive                      PositionGuard
   → Swap / Sync logs        ──log──▶ mirrors reserves from every venue, ──▶  protect(user, minOut)
-  → price 2,500 → 2,323              prices them, evaluates every armed       swaps the escrowed
+  → price 2,500 → 2,268              prices them, evaluates every armed       swaps the escrowed
 BETA pool: second quote     ─log──▶  rule, computes the exact minOut floor    mWETH into mUSDC
                                      and asks for the callback                 and pays the owner
 ```
 
 
-> **Status (2026-11-29 15:33 HKT).** Live on testnet, end to end. The reactive contract is deployed on
-> Reactive Lasna, the two venues and the guard on Base Sepolia, and one recorded loop shows the whole
-> chain of custody: a 1.5 mWETH sell moved ALPHA from 2,500 to 2,323 USDC/WETH → the Lasna contract
-> mirrored the new reserves, evaluated rule #0 (stop 2,400), computed a `minOut` of **4,641.28 mUSDC**
-> from those reserves and requested the callback → the proxy delivered `protect()` on Base Sepolia and
-> the guard sold the escrowed 2 mWETH for **4,688.74 mUSDC** paid to the owner, ~2 s after the trade.
-> A control run dumped 5 mWETH into the second venue first and fired nothing (the anomaly filter kept
-> the rule armed), so the loop is demonstrably selective, not "anything fires". Tests: **72/72 pass**.
-> `ops/deploy.py` is idempotent and every hash below is on a public explorer.
+> **Status (2026-11-29 16:40 HKT).** Live on testnet, end to end, with the loop recorded twice. The
+> recorded run below: one 1 mWETH sell into ALPHA left the venue quoting **2,267.90 USDC/WETH**, below
+> the armed stop of 2,400 → the Lasna contract mirrored the new reserves, computed a `minOut` of
+> **4,373.16 mUSDC** from them and requested the callback → the proxy delivered `protect()` on Base
+> Sepolia, the guard sold the escrowed 2 mWETH for **4,417.33 mUSDC** and paid the owner, **0.6 s
+> (three 200 ms Base blocks) after the trade**. Before it, a control run dumped 5 mWETH into the second
+> venue, which put that quote 11.4% away from the execution venue: `fires()` stayed at **0**. Tests:
+> **77/77 pass**. `docs/run1/` keeps the first, messier run and what it taught us. Every hash below is
+> on a public explorer, and `ops/latency.py` re-derives them from the chain instead of trusting notes.
 
 ## 1. The problem it solves
 
@@ -100,17 +114,17 @@ rule is disarmed, and the reactive side learns about it through the same event l
 
 | Contract | Address |
 | --- | --- |
-| `PulseGuardReactive` | `0x8722b89F71CAf7da7B059C205F5bBf190882EC4E` |
+| `PulseGuardReactive` | `0x64e11badE4132fF383539Ea3472c0AfC6e2531aB` |
 
 **Base Sepolia (chain 84532, ETH)**
 
 | Contract | Address |
 | --- | --- |
-| `TestAsset` mUSDC (6) | `0x4933F147F652EDe344F04268a8BF2236308Db673` |
-| `TestAsset` mWETH (18) | `0xF2FA595E3eD1BDD170593EFcAC1F93d17BE194b0` |
-| `PulsePool` ALPHA (fee 30 bps) | `0x60e6fD6cc2a2D40110737235E53Ca3a50cA025FB` |
-| `PulsePool` BETA (fee 30 bps) | `0x8E1B832aF231D24Fb9B77313974911229a82EB70` |
-| `PositionGuard` (callback proxy `0x476F44b11F5C942c58f4c8E3d0300E5710743585`) | `0x566a9f8A425B4395bf9885dD9daA5F55dB6ACe85` |
+| `TestAsset` mUSDC (6) | `0x9d614AfdD75434E29bfF6cc18DFa84757416F521` |
+| `TestAsset` mWETH (18) | `0xBBbE0902f207B5DAE0580c43578F4a8b55682F6D` |
+| `PulsePool` ALPHA (fee 30 bps) | `0x0B9D73549DCfBa123ff7F13C360687Fb5f79b8D8` |
+| `PulsePool` BETA (fee 30 bps) | `0x0aC07B3A2ebeBc6D8FA6429eDE6D3ceDC5D5c3a4` |
+| `PositionGuard` (callback proxy `0x476F44b11F5C942c58f4c8E3d0300E5710743585`) | `0x8361Fa3043472Eb0539cEe07cf4a4f577eA94a54` |
 
 Deployer / demo user (throwaway testnet key, `.env.testnet`): `0x9727D5C6F0c31F3d6e1f9DeB4aA370612D8141f3`
 
@@ -118,20 +132,21 @@ Deployer / demo user (throwaway testnet key, `.env.testnet`): `0x9727D5C6F0c31F3
 
 | # | Chain | What | Transaction |
 | --- | --- | --- | --- |
-| 1 | Base Sepolia | A trader sells 1.5 mWETH into ALPHA, moving that venue's quote from 2,500 to 2,323 USDC/WETH while BETA still says 2,500 | [`0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8`](https://sepolia.basescan.org/tx/0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8) |
-| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees rule `#0` breached, computes `minOut`, requests the callback | [`0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f`](https://lasna.reactscan.net/tx/0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f) |
-| 3 | Base Sepolia | The callback proxy delivers `protect()`, the guard sells the escrowed position and pays the owner | [`0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477`](https://sepolia.basescan.org/tx/0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477) |
+| 1 | Base Sepolia | A trader sells 1 mWETH into ALPHA; the venue's quote is left at **2,267.90** USDC/WETH, below the armed 2,400 stop | [`0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895`](https://base-sepolia.blockscout.com/tx/0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895) |
+| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees rule `#0` breached, computes `minOut` = **4,373.16 mUSDC**, requests the callback carrying the rule's nonce | [`0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213`](https://lasna.reactscan.net/tx/0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213) |
+| 3 | Base Sepolia | The callback proxy delivers `protect()`; the guard sells the escrowed 2 mWETH for **4,417.33 mUSDC** and pays the owner | [`0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372`](https://base-sepolia.blockscout.com/tx/0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372) |
 
-**Measured latency** (block timestamps of the three transactions above, not estimates):
+**Measured latency** — `ops/latency.py` recomputes it from the chain, and the two chains' clocks are
+only second-granular, so the end-to-end number is the Base Sepolia block distance:
 
 | Segment | Latency |
 | --- | --- |
-| origin event → reactive transaction | **same second** (≤1 s, Lasna blocks are 1 s) |
-| reactive transaction → callback transaction | **2 s** |
-| origin event → position protected (end to end) | **≈2 s** — origin block 65,078,622 → callback block 65,078,631, nine Base blocks at 200 ms ≈ 1.8 s |
+| origin event → reactive transaction | **same second** (the Lasna block arrived inside the origin's second) |
+| reactive transaction → callback transaction | **≈0.6 s** |
+| origin event → position protected (end to end) | **0.6 s** — origin block 65,094,967 → callback block 65,094,970, three Base blocks at 200 ms |
 
-Recorded on 2026-11-29 15:33 HKT. Raw record: [`evidence.json`](evidence.json); regenerate with
-`python3 ops/latency.py`.
+Recorded on 2026-11-29 16:40 HKT. Raw record: [`evidence.json`](evidence.json) (it also keeps the raw
+timestamps and the measured clock skew between the two testnets).
 
 > Why this needs Omni: the same loop on the previous Reactive (≈7s blocks) added a fixed ~7s to
 > every hop, and a keeper bot adds a polling interval plus a signature. Here the only steps between
@@ -150,7 +165,7 @@ src/
   library/PulseMath.sol             price / swap-output / slippage / sqrt, all closed-form
   interfaces/                       the two interfaces the system depends on
   reactive-lib/                     vendored reactive-lib-omni (AbstractReactive, AbstractCallback, ...)
-test/                               72 tests: unit, boundary, auth, failure-rollback, fuzz
+test/                               77 tests: unit, boundary, auth, failure-rollback, fuzz
 ops/deploy.py                       idempotent deployment + wiring + demo driver
 ops/local_demo.py                   the whole loop on a bare anvil chain, no funds needed
 ops/latency.py                      finds the three txs of a loop and records the latency
@@ -265,7 +280,7 @@ which is the wrong trade for a demo.
 
 ## 9. Test report
 
-`forge test` — 72 passing, 0 failing (see [`TEST_REPORT.md`](TEST_REPORT.md) for the full list).
+`forge test` — 77 passing, 0 failing (see [`TEST_REPORT.md`](TEST_REPORT.md) for the full list).
 Coverage highlights:
 
 * `PulseMath` — price/quote formulas against hand-computed expectations, revert paths, fuzz checks

@@ -6,11 +6,11 @@ Everything here is on public testnets and needs no wallet, no key and no setup.
 
 | Step | What to look for | Link |
 | --- | --- | --- |
-| Origin | `swapExactIn` on the ALPHA pool: 1.5 mWETH sold, ALPHA's quote moves 2,500 → 2,323 USDC/WETH | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8) |
-| Reactive | `trigger(contract_, log_)` on Lasna: the input carries the origin log, the call tree shows `requestCallback` to the guard, and the callback lifecycle goes Requested → Relayed → Sent → Included → Confirmed → Posted | [Reactscan tx](https://lasna.reactscan.net/tx/0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f) |
-| Callback | `deliverCallback` from the callback proxy: the guard sells 2 mWETH, receives 4,688.74 mUSDC, pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477) |
+| Origin | `swapExactIn` on the ALPHA pool: 1 mWETH sold, ALPHA's quote moves 2,500 → 2,268 USDC/WETH | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895) |
+| Reactive | `trigger(contract_, log_)` on Lasna: the input carries the origin log, the call tree shows `requestCallback` to the guard, and the callback lifecycle goes Requested → Relayed → Sent → Included → Confirmed → Posted | [Reactscan tx](https://lasna.reactscan.net/tx/0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213) |
+| Callback | `deliverCallback` from the callback proxy: the guard sells 2 mWETH, receives 4,417.33 mUSDC, pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372) |
 
-The three blocks are 65,078,622 → Lasna 9,519,305 → 65,078,631: nine Base blocks at 200 ms, ≈1.8 s
+The three blocks are 65,078,622 → Lasna 9,519,305 → 65,078,631: three Base blocks at 200 ms, ≈1.8 s
 from trade to protection. `evidence.json` holds the same record in machine-readable form.
 
 ## 2. Check that it is selective, not "anything fires" (20 s)
@@ -34,8 +34,8 @@ fires()               -> 1
 ```
 
 The price is arithmetic over reserves it mirrored itself; the `minOut` in the callback payload
-(`0x114ad1074` = 4,641.28 mUSDC) was computed from those reserves at fire time, which is why the
-actual fill (4,688.74) cleared it.
+(`0x104c0f3fb` = 4,373.16 mUSDC) was computed from those reserves at fire time, which is why the
+actual fill (4,417.33) cleared it.
 
 ## 4. Read the code in the order the work happens (40 s)
 
@@ -47,14 +47,14 @@ actual fill (4,688.74) cleared it.
    (`onlyServiceProvider` + `onlyCallbackSender`), and the failure path that keeps the position when
    the swap would breach slippage.
 3. `src/amm/PulsePool.sol` — the venue; every trade emits `Swap` carrying post-trade reserves.
-4. `test/` — 72 tests, including the adversarial ones: forged callback sender, stale rule, cooldown,
+4. `test/` — 77 tests, including the adversarial ones: forged callback sender, stale rule, cooldown,
    dead callback retry, anomaly filter, fuzz over random reserves.
 
 ## 5. Reproduce it (optional)
 
 ```
 export PATH=/workspace/bin:$PATH     # forge/cast live outside the default PATH in our box
-make build test          # 72 tests
+make build test          # 77 tests
 make local               # anvil: the whole loop without any testnet
 python3 ops/deploy.py check && make deploy seed arm && python3 ops/deploy.py sync
 make control             # BETA dump: fires() must not move

@@ -9,6 +9,7 @@ import { PulseMath } from "../src/library/PulseMath.sol";
 import { MockSystem } from "./mocks/MockSystem.sol";
 
 contract PulseGuardReactiveTest is Test {
+    uint64 internal seq;
     uint256 internal constant BASE_SEPOLIA = 84532;
     uint256 internal constant ETH_SEPOLIA = 11_155_111;
     address payable internal constant SYSTEM = payable(0x8888888888888888888888888888888888888888);
@@ -72,8 +73,8 @@ contract PulseGuardReactiveTest is Test {
 
     function test_removeVenue_dropsSubscriptionsAndExecPool() public {
         vm.startPrank(owner);
-        reactive.setExecPool(poolB);
-        reactive.removeVenue(poolB);
+        reactive.setExecPool(poolA);
+        reactive.removeVenue(poolA);
         vm.stopPrank();
 
         // one venue left: Sync + V2 Sync + Swap, plus the four guard events
@@ -330,11 +331,19 @@ contract PulseGuardReactiveTest is Test {
         assertEq(sys.requestsLength(), 0);
     }
 
-    function test_noCallbackWithoutExecPool() public {
+    function test_execPoolMustLiveOnTheDestinationChain() public {
+        // poolB is on the other origin chain: the guard could never sell into it, so the config is refused.
         vm.prank(owner);
+        vm.expectRevert(bytes("wrong chain"));
         reactive.setExecPool(poolB);
-        vm.prank(owner);
-        reactive.removeVenue(poolB);
+    }
+
+    function test_noCallbackWithoutExecPool() public {
+        vm.startPrank(owner);
+        reactive.setExecPool(poolA);
+        reactive.removeVenue(poolA);
+        vm.stopPrank();
+
         _registerRule(bob, 2e18, 2_400e18);
         _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18);
         assertEq(sys.requestsLength(), 0);
@@ -371,7 +380,6 @@ contract PulseGuardReactiveTest is Test {
 
     function _record(uint256 chainId_, address contract_, uint256 topic0_, address topic1_, bytes memory data_)
         internal
-        pure
         returns (IReactive.LogRecord memory)
     {
         return IReactive.LogRecord({
@@ -382,11 +390,11 @@ contract PulseGuardReactiveTest is Test {
             topic2: 0,
             topic3: 0,
             data: data_,
-            blockNumber: 1,
+            blockNumber: ++seq,
             opCode: 2,
             blockHash: 0,
             txHash: 0,
-            logIndex: 0
+            logIndex: seq
         });
     }
 
@@ -422,6 +430,32 @@ contract PulseGuardReactiveTest is Test {
         );
         assertEq(reactive.lastTriggerPrice(), 2_400e18);
         assertEq(sys.requestsLength(), 1);
+    }
+
+    /// @dev A malformed payload on a subscribed topic must be dropped: a revert here is still billed.
+    function test_malformedLogIsDroppedNotReverted() public {
+        _sync(poolA, BASE_SEPOLIA, 200_000e6, 80e18);
+        uint256 priceBefore = reactive.currentTriggerPrice();
+
+        vm.prank(SYSTEM);
+        reactive.react(_record(BASE_SEPOLIA, poolA, SYNC_TOPIC_0, address(0), abi.encode(uint128(1), uint128(2))));
+
+        assertEq(reactive.currentTriggerPrice(), priceBefore);
+    }
+
+    /// @dev An older origin log that arrives late must not roll the mirror back to a stale price.
+    function test_staleOriginLogCannotRollBackTheMirror() public {
+        _sync(poolA, BASE_SEPOLIA, 200_000e6, 80e18);
+        IReactive.LogRecord memory old = _record(
+            BASE_SEPOLIA, poolA, SYNC_TOPIC_0, address(0), abi.encode(190_000e6, 100e18)
+        );
+        _sync(poolA, BASE_SEPOLIA, 250_000e6, 100e18);
+        assertEq(reactive.currentTriggerPrice(), 2_500e18);
+
+        vm.prank(SYSTEM);
+        reactive.react(old); // older (block, logIndex) than what the mirror already applied
+
+        assertEq(reactive.currentTriggerPrice(), 2_500e18);
     }
 
     function _registerRule(address user_, uint256 amount_, uint256 stop_) internal {

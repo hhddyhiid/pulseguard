@@ -1,0 +1,45 @@
+[
+  {
+    "loop": "origin event -> reactive -> callback",
+    "method": "The three transactions are found by log, not by neighbourhood: the Lasna transaction must embed the origin transaction hash in its trigger payload, and the callback is the transaction that made the guard emit RuleProtected. End-to-end latency is the Base Sepolia block distance (200 ms blocks), because the two chains' second-granular timestamps can disagree by a second.",
+    "origin": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "tx": "0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895",
+      "block": "0x3e14537",
+      "timestamp": 1795940862,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0xd16ff96420c7e2df79a419ba4cf08d2a2d89183935756139c0471ec32327e895"
+    },
+    "reactive": {
+      "chain": "Reactive Lasna",
+      "chainId": 5318007,
+      "contract": "0x64e11badE4132fF383539Ea3472c0AfC6e2531aB",
+      "tx": "0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213",
+      "block": 9522310,
+      "timestamp": 1795940861,
+      "explorer": "https://lasna.reactscan.net/tx/0x6e828f8f9b1d6287c324ac70def5d4af482cecf506363c5333d2a54ceeeca213"
+    },
+    "callback": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "contract": "0x8361Fa3043472Eb0539cEe07cf4a4f577eA94a54",
+      "tx": "0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372",
+      "block": 65094970,
+      "timestamp": 1795940862,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0xe073d562395fa9f959dd68f251687bc05e3d025c9b78ccab9db3d796c5b9b372"
+    },
+    "latencyMs": {
+      "originToReactive": 0,
+      "reactiveToCallback": 1000,
+      "originToCallback": 600
+    },
+    "blockDistance": {
+      "originBlock": "0x3e14537",
+      "callbackBlock": 65094970,
+      "blocks": 3,
+      "baseBlockSeconds": 0.2,
+      "reactiveClockSkewSeconds": -1
+    },
+    "recordedAt": 1795940960
+  }
+]

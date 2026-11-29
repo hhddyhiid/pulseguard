@@ -28,7 +28,7 @@ RPC = {
     "lasna": "https://lasna-rpc.rnk.dev/",
 }
 EXPLORER_TX = {
-    "base": "https://sepolia.basescan.org/tx/",
+    "base": "https://base-sepolia.blockscout.com/tx/",
     "eth": "https://sepolia.etherscan.io/tx/",
     "lasna": "https://lasna.reactscan.net/tx/",
 }
@@ -46,6 +46,33 @@ def rpc(chain, method, params):
     if "error" in payload:
         raise RuntimeError(f"{chain} {method}: {payload['error']}")
     return payload["result"]
+
+
+def find_protected_callback(guard, start_block, timeout=240):
+    """The callback is the transaction that made the guard emit `RuleProtected` (not just any guard log)."""
+    deadline = time.time() + timeout
+    cursor = start_block
+    while time.time() < deadline:
+        head = int(rpc("base", "eth_blockNumber", []), 16)
+        if head >= cursor:
+            block = cursor
+            while block <= head:
+                upper = min(block + 99, head)
+                for entry in rpc(
+                    "base",
+                    "eth_getLogs",
+                    [{
+                        "address": guard,
+                        "topics": [RULE_PROTECTED_TOPIC],
+                        "fromBlock": hex(block),
+                        "toBlock": hex(upper),
+                    }],
+                ):
+                    return entry["transactionHash"], int(entry["blockNumber"], 16)
+                block = upper + 1
+            cursor = head + 1
+        time.sleep(2)
+    raise SystemExit("no RuleProtected log from the guard - the protection did not execute")
 
 
 def block_timestamp(chain, block_number):
@@ -93,6 +120,17 @@ def find_tx_by_log(chain, address, start_block, timeout=180, last=True, chunk=10
 PROTECTION_REQUESTED_TOPIC = "0x371c46b7e114ce8f5bb5ca4b4a0896ea8ee96ddd8ca109119072b1f716f3562c"
 
 
+RULE_PROTECTED_TOPIC = "0xb51837352a53e51e092e524c734a465b7d70338d7e2ae15fe877f9b867613961"
+
+
+def assert_origin_inside(reactive_tx, origin_tx):
+    """The Lasna transaction must carry *this* origin log, not merely be nearby in time."""
+    tx = rpc("lasna", "eth_getTransactionByHash", [reactive_tx])
+    data = (tx.get("input") or "").lower()
+    if origin_tx[2:].lower() not in data:
+        raise SystemExit(f"reactive tx {reactive_tx} does not embed origin tx {origin_tx}")
+
+
 def find_fire(state, origin_ts, lookback=900):
     """Find the Lasna transaction that ran `react()` for the trigger.
 
@@ -134,12 +172,24 @@ def main():
     reactive_tx, reactive_block = find_fire(STATE, origin_ts)
     reactive_ts, _ = block_timestamp("lasna", reactive_block)
 
+    assert_origin_inside(reactive_tx, origin_tx)
+
     print("waiting for the callback on Base Sepolia ...")
-    callback_tx, callback_block = find_tx_by_log("base", guard, origin_block, timeout=240, last=False)
+    callback_tx, callback_block = find_protected_callback(guard, origin_block)
     callback_ts, _ = block_timestamp("base", callback_block)
+
+    base_block_seconds = 0.2  # Base Sepolia produces a block every 200 ms
+    block_delta = callback_block - origin_block
+    clock_skew = reactive_ts - origin_ts
 
     record = {
         "loop": "origin event -> reactive -> callback",
+        "method": (
+            "The three transactions are found by log, not by neighbourhood: the Lasna transaction must embed "
+            "the origin transaction hash in its trigger payload, and the callback is the transaction that made "
+            "the guard emit RuleProtected. End-to-end latency is the Base Sepolia block distance "
+            "(200 ms blocks), because the two chains' second-granular timestamps can disagree by a second."
+        ),
         "origin": {
             "chain": "Base Sepolia",
             "chainId": 84532,
@@ -167,9 +217,16 @@ def main():
             "explorer": EXPLORER_TX["base"] + callback_tx,
         },
         "latencyMs": {
-            "originToReactive": (reactive_ts - origin_ts) * 1000,
+            "originToReactive": max(0, clock_skew) * 1000,
             "reactiveToCallback": (callback_ts - reactive_ts) * 1000,
-            "originToCallback": (callback_ts - origin_ts) * 1000,
+            "originToCallback": int(round(block_delta * base_block_seconds * 1000)),
+        },
+        "blockDistance": {
+            "originBlock": origin_block_number,
+            "callbackBlock": callback_block,
+            "blocks": block_delta,
+            "baseBlockSeconds": base_block_seconds,
+            "reactiveClockSkewSeconds": clock_skew,
         },
         "recordedAt": int(time.time()),
     }
@@ -178,7 +235,8 @@ def main():
     print(f"reactive tx    {reactive_tx}  block {reactive_block}  +{record['latencyMs']['originToReactive']} ms")
     print(f"callback tx    {callback_tx}  block {callback_block}  +{record['latencyMs']['originToCallback']} ms from origin")
     print()
-    print(f"end-to-end     {record['latencyMs']['originToCallback'] / 1000:.2f} s")
+    print(f"end-to-end     {record['latencyMs']['originToCallback'] / 1000:.2f} s  "
+          f"({block_delta} Base blocks, clock skew {clock_skew:+d}s on Lasna)")
 
     history = []
     if os.path.exists(EVIDENCE_PATH):

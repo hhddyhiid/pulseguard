@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 README = os.path.join(ROOT, "README.md")
 
 EXPLORER = {
-    "base": "https://sepolia.basescan.org/tx/",
+    "base": "https://base-sepolia.blockscout.com/tx/",
     "lasna": "https://lasna.reactscan.net/tx/",
 }
 

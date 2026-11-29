@@ -1,6 +1,6 @@
 # Test report — PulseGuard
 
-Generated with `forge test` on 2026-11-29: **74 passed / 0 failed** (74 tests). Regenerate with `python3 ops/test_report.py`.
+Generated with `forge test` on 2026-11-29: **77 passed / 0 failed** (77 tests). Regenerate with `python3 ops/test_report.py`.
 
 | Suite | Test | Result |
 | --- | --- | --- |
@@ -26,8 +26,10 @@ Generated with `forge test` on 2026-11-29: **74 passed / 0 failed** (74 tests). 
 | PulseGuardReactiveTest | `testFuzz_priceCrossNeverReverts(uint96,uint96)` | PASS |
 | PulseGuardReactiveTest | `test_addVenue_rejectsDuplicatesAndCap()` | PASS |
 | PulseGuardReactiveTest | `test_anomalousVenueIsIgnored()` | PASS |
+| PulseGuardReactiveTest | `test_execPoolMustLiveOnTheDestinationChain()` | PASS |
 | PulseGuardReactiveTest | `test_failedProtectionIsTerminal()` | PASS |
 | PulseGuardReactiveTest | `test_healthySecondVenueCanTrigger()` | PASS |
+| PulseGuardReactiveTest | `test_malformedLogIsDroppedNotReverted()` | PASS |
 | PulseGuardReactiveTest | `test_maxFiresPerReactAndCursorRotation()` | PASS |
 | PulseGuardReactiveTest | `test_noCallbackWhilePriceIsAboveStop()` | PASS |
 | PulseGuardReactiveTest | `test_noCallbackWithoutExecPool()` | PASS |
@@ -52,6 +54,7 @@ Generated with `forge test` on 2026-11-29: **74 passed / 0 failed** (74 tests). 
 | PulseGuardReactiveTest | `test_ruleFromOtherContractIsIgnored()` | PASS |
 | PulseGuardReactiveTest | `test_ruleRegistrationIsMirrored()` | PASS |
 | PulseGuardReactiveTest | `test_ruleRegistrationRejectsZeroStop()` | PASS |
+| PulseGuardReactiveTest | `test_staleOriginLogCannotRollBackTheMirror()` | PASS |
 | PulseGuardReactiveTest | `test_subscriptions_coverVenuesAndGuard()` | PASS |
 | PulseGuardReactiveTest | `test_uniswapV2SyncShapeIsMirrored()` | PASS |
 | PulseMathTest | `testFuzz_amountOut_neverDrainsReserve(uint128,uint64,uint64)` | PASS |
