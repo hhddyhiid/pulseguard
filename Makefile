@@ -33,6 +33,9 @@ trigger:
 latency:
 	python3 ops/latency.py
 
+dashboard-data:
+	cp deployments.json evidence.json dashboard/
+
 video:
 	python3 ops/build_video.py
 

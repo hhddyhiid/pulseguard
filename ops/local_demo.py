@@ -158,8 +158,8 @@ def main():
         send(weth, "approve(address,uint256)", guard, POSITION * 10**18)
         send(guard, "fund(uint256)", POSITION * 10**18)
         rule_tx = send(guard, "registerRule(uint256,uint256)", POSITION * 10**18, STOP * 10**18)
-        fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256)"), int(DEPLOYER, 16),
-             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(int(time.time())))
+        fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256,uint256)"), int(DEPLOYER, 16),
+             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(int(time.time())))
         print(f"rule armed at {STOP:,} USDC/WETH      tx {rule_tx}")
         print(f"mirrored rules            {one(reactive, 'rulesLength()')}")
         print(f"live price                {one(reactive, 'currentTriggerPrice()') / 1e18:,.2f} USDC/WETH")
@@ -196,25 +196,27 @@ def main():
         # --- 3. the proxy delivers it -------------------------------------------------------------
         sh("cast", "rpc", "anvil_impersonateAccount", PROXY, "--rpc-url", RPC)
         sh("cast", "rpc", "anvil_setBalance", PROXY, hex(10**18), "--rpc-url", RPC)
-        protect_tx = send(guard, "protect(address,address,uint256,uint256)",
-                          reactive, DEPLOYER, min_out, trigger, frm=PROXY)
+        nonce = one(SYSTEM, "lastCallbackNonce()")
+        protect_tx = send(guard, "protect(address,address,uint256,uint256,uint256)",
+                          reactive, DEPLOYER, min_out, trigger, nonce, frm=PROXY)
         print(f"protect()          tx {protect_tx}")
 
         # the guard reports back; the reactive side settles the rule through the same loop
-        protected_topic = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256)")
+        protected_topic = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
         gained = one(usdc, "balanceOf(address)", DEPLOYER) - usdc_before
         fire(reactive, CHAIN, guard, protected_topic, int(DEPLOYER, 16),
-             "0x" + word(POSITION * 10**18) + word(gained) + word(trigger) + word(min_out) + word(int(time.time())))
+             "0x" + word(POSITION * 10**18) + word(gained) + word(trigger) + word(min_out) + word(nonce)
+             + word(int(time.time())))
         print()
 
         usdc_after = one(usdc, "balanceOf(address)", DEPLOYER)
         rule = words(call(guard, "ruleOf(address)", DEPLOYER))
         print(f"mUSDC to the owner   +{(usdc_after - usdc_before) / 1e6:,.2f}")
         escrow = one(guard, "balance(address)", DEPLOYER)
-        print(f"escrow left          {escrow / 1e18:,.2f} mWETH · rule active={bool(rule[2])}")
+        print(f"escrow left          {escrow / 1e18:,.2f} mWETH · rule active={bool(rule[3])} · executed={bool(rule[4])}")
         print(f"WETH held by guard   {one(weth, 'balanceOf(address)', guard) / 1e18:,.2f}")
-        mirrored = words(call(reactive, "ruleAt(uint256)", 0))
-        print(f"mirrored rule state  status={mirrored[3]}  (3 = Done)")
+        # A settled rule frees its mirror slot, so the table is empty after the protection.
+        print(f"mirrored rules left  {one(reactive, 'rulesLength()')}  (0 = the settled rule freed its slot)")
         print("\nthe whole loop works on a bare EVM: event → react() → callback → protection.")
     finally:
         anvil.terminate()

@@ -19,10 +19,12 @@ contract PulseGuardReactiveTest is Test {
         uint256(keccak256("Swap(address,address,uint256,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_REGISTERED_TOPIC_0 =
         uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256,uint256)"));
-    uint256 internal constant RULE_CANCELLED_TOPIC_0 = uint256(keccak256("RuleCancelled(address,uint256,uint256)"));
+    uint256 internal constant RULE_CANCELLED_TOPIC_0 =
+        uint256(keccak256("RuleCancelled(address,uint256,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
-        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256)"));
-    uint256 internal constant RULE_FAILED_TOPIC_0 = uint256(keccak256("RuleFailed(address,uint256,string,uint256)"));
+        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)"));
+    uint256 internal constant RULE_FAILED_TOPIC_0 =
+        uint256(keccak256("RuleFailed(address,uint256,string,uint256,uint256)"));
 
     MockSystem internal sys;
     PulseGuardReactive internal reactive;
@@ -174,7 +176,7 @@ contract PulseGuardReactiveTest is Test {
     function test_ruleCancellationRemovesRule() public {
         _registerRule(bob, 2e18, 2_400e18);
         vm.prank(SYSTEM);
-        reactive.react(_record(BASE_SEPOLIA, guardAddr, RULE_CANCELLED_TOPIC_0, bob, abi.encode(2e18, block.timestamp)));
+        reactive.react(_record(BASE_SEPOLIA, guardAddr, RULE_CANCELLED_TOPIC_0, bob, abi.encode(2e18, 1, block.timestamp)));
         assertEq(reactive.rulesLength(), 0);
     }
 
@@ -266,7 +268,7 @@ contract PulseGuardReactiveTest is Test {
                 guardAddr,
                 RULE_PROTECTED_TOPIC_0,
                 bob,
-                abi.encode(2e18, 4_800e6, 2_395e18, 4_750e6, block.timestamp)
+                abi.encode(2e18, 4_800e6, 2_395e18, 4_750e6, 1, block.timestamp)
             )
         );
 
@@ -284,10 +286,42 @@ contract PulseGuardReactiveTest is Test {
 
         vm.prank(SYSTEM);
         reactive.react(
-            _record(BASE_SEPOLIA, guardAddr, RULE_FAILED_TOPIC_0, bob, abi.encode(2e18, "SWAP_REVERTED", block.timestamp))
+            _record(BASE_SEPOLIA, guardAddr, RULE_FAILED_TOPIC_0, bob, abi.encode(2e18, "SWAP_REVERTED", 1, block.timestamp))
         );
 
         // Failed is terminal too: the mirror drops the rule and the user re-arms explicitly.
+        assertEq(reactive.rulesLength(), 0);
+    }
+
+    /// @dev A callback queued for rule v1 that fails must not unhook the rule the user re-armed as v2.
+    function test_staleFailureDoesNotEndTheRearmedRule() public {
+        _registerRule(bob, 2e18, 2_400e18); // v1
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(1e18, 2_420e18, 2, block.timestamp))
+        ); // v2 replaces it
+
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_FAILED_TOPIC_0, bob, abi.encode(0, "STALE_RULE", 1, block.timestamp))
+        );
+
+        // The re-armed rule is still there, still armed, and still able to fire.
+        assertEq(reactive.rulesLength(), 1);
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Armed));
+        assertEq(reactive.ruleAt(0).nonce, 2);
+
+        _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18); // 2,395 is under the re-armed 2,420 stop
+        assertEq(sys.requestsLength(), 1);
+    }
+
+    /// @dev The same failure, but naming the version the mirror tracks, does end it.
+    function test_matchingFailureEndsTheRule() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_FAILED_TOPIC_0, bob, abi.encode(2e18, "SWAP_REVERTED", 1, block.timestamp))
+        );
         assertEq(reactive.rulesLength(), 0);
     }
 

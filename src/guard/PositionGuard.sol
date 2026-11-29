@@ -40,16 +40,19 @@ contract PositionGuard is AbstractCallback {
     event Deposited(address indexed user, uint256 amount, uint256 balance, uint256 timestamp);
     event Withdrawn(address indexed user, uint256 amount, uint256 balance, uint256 timestamp);
     event RuleRegistered(address indexed user, uint256 amountWeth, uint256 stopPrice, uint256 nonce, uint256 timestamp);
-    event RuleCancelled(address indexed user, uint256 amountWeth, uint256 timestamp);
+    event RuleCancelled(address indexed user, uint256 amountWeth, uint256 nonce, uint256 timestamp);
+    /// @dev Every event that can end a rule carries the version it ended, so the reactive mirror can tell
+    /// "this is about the rule I am tracking" from "this is about a rule the user has since replaced".
     event RuleProtected(
         address indexed user,
         uint256 amountIn,
         uint256 amountOut,
         uint256 triggerPrice,
         uint256 minOut,
+        uint256 nonce,
         uint256 timestamp
     );
-    event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 timestamp);
+    event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 nonce, uint256 timestamp);
 
     /// @notice WETH side of a position (18 decimals on the demo venue).
     ITestAsset public immutable weth;
@@ -171,7 +174,7 @@ contract PositionGuard is AbstractCallback {
         rule.active = false;
         rule.nonce += 1;
         rule.updatedAt = uint64(block.timestamp);
-        emit RuleCancelled(msg.sender, rule.amountWeth, block.timestamp);
+        emit RuleCancelled(msg.sender, rule.amountWeth, rule.nonce, block.timestamp);
     }
 
     /// @notice Withdraws WETH that no active rule has claimed.
@@ -206,12 +209,19 @@ contract PositionGuard is AbstractCallback {
         Rule storage rule = rules[user_];
         if (!rule.active) {
             // The mirror was ahead of us (rule cancelled after the callback was queued). Nothing to do.
-            emit RuleFailed(user_, 0, "NO_ACTIVE_RULE", block.timestamp);
+            // The event names the version the callback carried, not the current one, so it can never
+            // end a rule the user armed in the meantime.
+            emit RuleFailed(user_, 0, "NO_ACTIVE_RULE", nonce_, block.timestamp);
             return;
         }
         if (rule.nonce != nonce_) {
             // The user re-armed while this callback was in flight; the old authorisation is void.
-            emit RuleFailed(user_, 0, "STALE_RULE", block.timestamp);
+            emit RuleFailed(user_, 0, "STALE_RULE", nonce_, block.timestamp);
+            return;
+        }
+        if (triggerPrice_ > rule.stopPrice) {
+            // A quote above the user's stop is not a stop-loss trigger, whoever computed it.
+            emit RuleFailed(user_, 0, "PRICE_ABOVE_STOP", nonce_, block.timestamp);
             return;
         }
 
@@ -229,10 +239,10 @@ contract PositionGuard is AbstractCallback {
         returns (uint256 amountOut) {
             balance[user_] -= amountIn;
             if (!usdc.transfer(user_, amountOut)) revert TransferFailed();
-            emit RuleProtected(user_, amountIn, amountOut, triggerPrice_, minOut_, block.timestamp);
+            emit RuleProtected(user_, amountIn, amountOut, triggerPrice_, minOut_, rule.nonce, block.timestamp);
         } catch {
             rule.executed = false;
-            emit RuleFailed(user_, amountIn, "SWAP_REVERTED", block.timestamp);
+            emit RuleFailed(user_, amountIn, "SWAP_REVERTED", rule.nonce, block.timestamp);
         }
     }
 

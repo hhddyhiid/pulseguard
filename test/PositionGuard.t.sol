@@ -20,16 +20,17 @@ contract PositionGuardTest is Test {
     address internal lp = makeAddr("lp");
 
     event RuleRegistered(address indexed user, uint256 amountWeth, uint256 stopPrice, uint256 nonce, uint256 timestamp);
-    event RuleCancelled(address indexed user, uint256 amountWeth, uint256 timestamp);
+    event RuleCancelled(address indexed user, uint256 amountWeth, uint256 nonce, uint256 timestamp);
     event RuleProtected(
         address indexed user,
         uint256 amountIn,
         uint256 amountOut,
         uint256 triggerPrice,
         uint256 minOut,
+        uint256 nonce,
         uint256 timestamp
     );
-    event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 timestamp);
+    event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 nonce, uint256 timestamp);
 
     function setUp() public {
         vm.deal(address(this), 10 ether);
@@ -193,7 +194,7 @@ contract PositionGuardTest is Test {
         uint256 minOut = (expected * 9900) / 10_000;
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleProtected(alice, 2e18, expected, 2_300e18, minOut, block.timestamp);
+        emit RuleProtected(alice, 2e18, expected, 2_300e18, minOut, 1, block.timestamp);
 
         vm.prank(proxy);
         guard.protect(reactive, alice, minOut, 2_300e18, 1);
@@ -218,7 +219,7 @@ contract PositionGuardTest is Test {
         assertEq(nonceNow, 3);
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleFailed(alice, 0, "STALE_RULE", block.timestamp);
+        emit RuleFailed(alice, 0, "STALE_RULE", 1, block.timestamp);
         vm.prank(proxy);
         guard.protect(reactive, alice, 0, 2_300e18, 1); // the stale authorisation
 
@@ -240,7 +241,7 @@ contract PositionGuardTest is Test {
         guard.fund(2e18);
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleFailed(alice, 0, "NO_ACTIVE_RULE", block.timestamp);
+        emit RuleFailed(alice, 0, "NO_ACTIVE_RULE", 1, block.timestamp);
         vm.prank(proxy);
         guard.protect(reactive, alice, 0, 2_300e18, 1);
 
@@ -251,7 +252,7 @@ contract PositionGuardTest is Test {
         _armAlice();
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleFailed(alice, 2e18, "SWAP_REVERTED", block.timestamp);
+        emit RuleFailed(alice, 2e18, "SWAP_REVERTED", 1, block.timestamp);
         vm.prank(proxy);
         guard.protect(reactive, alice, type(uint256).max, 2_300e18, 1);
 

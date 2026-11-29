@@ -47,14 +47,14 @@ actual fill (4,029.69) cleared it.
    (`onlyServiceProvider` + `onlyCallbackSender`), and the failure path that keeps the position when
    the swap would breach slippage.
 3. `src/amm/PulsePool.sol` — the venue; every trade emits `Swap` carrying post-trade reserves.
-4. `test/` — 77 tests, including the adversarial ones: forged callback sender, stale rule, cooldown,
+4. `test/` — 79 tests, including the adversarial ones: forged callback sender, stale rule, cooldown,
    dead callback retry, anomaly filter, fuzz over random reserves.
 
 ## 5. Reproduce it (optional)
 
 ```
 export PATH=/workspace/bin:$PATH     # forge/cast live outside the default PATH in our box
-make build test          # 77 tests
+make build test          # 79 tests
 make local               # anvil: the whole loop without any testnet
 python3 ops/deploy.py check && make deploy seed arm && python3 ops/deploy.py sync
 make control             # BETA dump: fires() must not move

@@ -61,10 +61,12 @@ contract PulseGuardReactive is AbstractReactive {
     uint256 internal constant V2_SYNC_TOPIC_0 = uint256(keccak256("Sync(uint112,uint112)"));
     uint256 internal constant SWAP_TOPIC_0 = uint256(keccak256("Swap(address,address,uint256,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_REGISTERED_TOPIC_0 = uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256,uint256)"));
-    uint256 internal constant RULE_CANCELLED_TOPIC_0 = uint256(keccak256("RuleCancelled(address,uint256,uint256)"));
+    uint256 internal constant RULE_CANCELLED_TOPIC_0 =
+        uint256(keccak256("RuleCancelled(address,uint256,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
-        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256)"));
-    uint256 internal constant RULE_FAILED_TOPIC_0 = uint256(keccak256("RuleFailed(address,uint256,string,uint256)"));
+        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)"));
+    uint256 internal constant RULE_FAILED_TOPIC_0 =
+        uint256(keccak256("RuleFailed(address,uint256,string,uint256,uint256)"));
 
     // ---------------------------------------------------------------------------------------------
     // Limits and defaults
@@ -126,6 +128,8 @@ contract PulseGuardReactive is AbstractReactive {
     event RuleRejected(address indexed user, string reason);
     /// @dev A subscribed topic arrived with a payload length we cannot decode; it is dropped, not reverted.
     event MalformedLog(address indexed source, uint256 topic0, uint256 length);
+    /// @dev An end-of-rule event named a version the mirror is not tracking; it is ignored, not applied.
+    event RuleVersionMismatch(address indexed user, uint256 eventNonce, uint256 mirroredNonce);
     event RuleSettled(address indexed user, RuleStatus status, uint256 timestamp);
     event ProtectionRequested(
         address indexed user, uint256 triggerPrice, uint256 minOut, address execPool, uint256 timestamp
@@ -397,10 +401,45 @@ contract PulseGuardReactive is AbstractReactive {
     }
 
     /// @dev A guard-side event settles the mirrored rule; the guard remains the authority for the money.
+    /// @dev Word `i` of an ABI payload held in memory (bytes memory: length at data, content at data + 32).
+    function _word(bytes memory data, uint256 i) private pure returns (uint256 v) {
+        assembly {
+            v := mload(add(add(data, 0x20), mul(i, 0x20)))
+        }
+    }
+
+    /// @dev Reads the rule version an end-of-rule event refers to; a payload we cannot decode settles nothing.
+    function _eventNonce(LogRecord memory log_, RuleStatus status) private pure returns (bool, uint256) {
+        if (status == RuleStatus.Failed) {
+            // RuleFailed(address,uint256,string,uint256,uint256): amountIn, string, nonce, timestamp
+            if (log_.data.length < 128) return (false, 0);
+            (,, uint256 nonce,) = abi.decode(log_.data, (uint256, string, uint256, uint256));
+            return (true, nonce);
+        }
+        // RuleCancelled: amountWeth, nonce, timestamp   |   RuleProtected: amountIn, out, trigger, minOut, nonce, ts
+        uint256 expected = status == RuleStatus.None ? 96 : 192;
+        if (log_.data.length != expected) return (false, 0);
+        // RuleCancelled: nonce is word 1   |   RuleProtected: nonce is word 4
+        uint256 word = status == RuleStatus.None ? 1 : 4;
+        return (true, _word(log_.data, word));
+    }
+
     function _settle(LogRecord memory log_, RuleStatus status) private {
         address user = address(uint160(log_.topic1));
         Rule storage rule = rules[user];
         if (rule.status == RuleStatus.None) return;
+
+        // Only the version the event is about may be settled. A callback for an older rule reports its own
+        // nonce, so it cannot end (or unhook) the rule the user armed afterwards.
+        (bool decoded, uint256 nonce) = _eventNonce(log_, status);
+        if (!decoded) {
+            emit MalformedLog(log_.contractAddress, log_.topic0, log_.data.length);
+            return;
+        }
+        if (nonce != rule.nonce) {
+            emit RuleVersionMismatch(user, nonce, rule.nonce);
+            return;
+        }
 
         rule.status = status;
         rule.pendingUntil = 0;

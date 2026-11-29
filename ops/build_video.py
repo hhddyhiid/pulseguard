@@ -326,7 +326,7 @@ def card_numbers(dep, ev):
 def card_tests(dep, ev):
     image, draw = canvas()
     kicker(draw, "craft · tests")
-    draw.text((110, 130), "77 tests, zero failing", font=font(58, bold=True), fill=TEXT)
+    draw.text((110, 130), "79 tests, zero failing", font=font(58, bold=True), fill=TEXT)
     columns = [
         ("PulseMath", ["price / quote formulas", "revert paths", "fuzz: never drain a reserve", "fuzz: sqrt is a floor"]),
         ("PulsePool", ["LP accounting + locked minimum", "proportional add / remove", "slippage + deadline reverts",
@@ -346,7 +346,7 @@ def card_tests(dep, ev):
 
     panel(draw, [110, 740, 1810, 900], fill=(10, 12, 18))
     draw.text((140, 770), "$ forge test", font=font(26, mono=True), fill=MUTED)
-    draw.text((140, 812), "Ran 4 test suites: 77 tests passed, 0 failed, 0 skipped (77 total tests)",
+    draw.text((140, 812), "Ran 4 test suites: 79 tests passed, 0 failed, 0 skipped (79 total tests)",
               font=font(28, mono=True), fill=GREEN)
     draw.text((140, 856), "TEST_REPORT.md lists every test with its gas cost", font=font(24, mono=True), fill=MUTED)
     footer(draw)
@@ -477,6 +477,8 @@ def main():
 
     trigger_tx = (dep.get("triggers") or [""])[-1]
     rule_tx = dep.get("rule", "")
+    fund_tx = dep.get("position_funded", "") or dep.get("rule", "")
+    stop = dep.get("rule_stop_price", "2100")
     terminal_lines = [
         ("$ python3 ops/deploy.py contracts", MUTED),
         (f"  PulseGuardReactive   {dep.get('reactive','—')}", PULSE),
@@ -485,11 +487,12 @@ def main():
         (f"  BETA pool           {dep.get('beta_pool','—')}", TEXT),
         ("", TEXT),
         ("$ python3 ops/deploy.py rule", MUTED),
-        (f"  fund(2 mWETH)       0x{rule_tx[2:12]}… confirmed" if rule_tx else "  fund(2 mWETH)       confirmed", GREEN),
-        ("  registerRule(2e18, 2400e18)   ARMED", GREEN),
+        (f"  fund(2 mWETH)       {('0x' + fund_tx[2:12] + '…') if fund_tx else 'confirmed'}", GREEN),
+        (f"  registerRule(2e18, {stop}e18)   ARMED",
+         GREEN),
         ("", TEXT),
         ("$ python3 ops/deploy.py trigger", MUTED),
-        (f"  swapExactIn(mWETH, 1.5)   {('0x' + trigger_tx[2:18] + '…') if trigger_tx else 'pending'}", WARN),
+        (f"  swapExactIn(mWETH, 1)     {('0x' + trigger_tx[2:18] + '…') if trigger_tx else 'pending'}", WARN),
     ]
 
     frames = [

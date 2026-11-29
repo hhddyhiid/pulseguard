@@ -36,7 +36,7 @@ Base Sepolia (chain 84532):
 `PulsePool` ALPHA = 0x0B9D73549DCfBa123ff7F13C360687Fb5f79b8D8
 `PulsePool` BETA = 0x0aC07B3A2ebeBc6D8FA6429eDE6D3ceDC5D5c3a4
 `TestAsset` mUSDC = 0x9d614AfdD75434E29bfF6cc18DFa84757416F521
-`TestAsset` mWETH = 0xF2FA595E3eE1BDD170593EFcAC1F93d17BE194b0
+`TestAsset` mWETH = 0xBBbE0902f207B5DAE0580c43578F4a8b55682F6D
 
 **Transaction hashes showing the full loop, from origin event to callback**
 

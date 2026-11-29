@@ -8,22 +8,22 @@ PositionGuard      0x0165878A594ca255338adfa4d48449f69242Eb8F
 ALPHA pool         0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
 BETA pool          0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9
 
-rule armed at 2,400 USDC/WETH      tx 0x9b4fdb284e04d0d0247a29d4819b88d7f7a24282f2b25bccf7367fa707a01589
+rule armed at 2,400 USDC/WETH      tx 0x009f3284a682874a5bdd3b800c83d59f344473716b870cb4565778ddc1bd13d2
 mirrored rules            1
 live price                2,500.00 USDC/WETH
 
-origin swap        tx 0x2a0b76cc1ab6f30e42b4845e64670b48c4aada7ba997dca1214b301d2732e5de  (3 mWETH into ALPHA)
+origin swap        tx 0x91c08ed9af6b61764a3f5ace39e538853b9eb06f785db123ebb93147e8c910b2  (3 mWETH into ALPHA)
                    ALPHA 200,000.00 / 80.00 → 192,791.99 / 83.00
-react()            tx 0xd5fe1f26d3463db230cebcae5eadf752af34c7c5f12f654afb40c7e83da64721
+react()            tx 0xe26fa1dbcc83b1c35514bf88e6e0288579e2ad5264b472ef4f0de5913d036568
 live price         2,322.80 USDC/WETH
 protections fired  1
 callback request   → protect(0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266)
                    minOut 4,477.76 mUSDC · trigger 2,322.80 USDC/WETH
-protect()          tx 0x9cabb30db7f7d88ec93c5b66570dded6592a70fe19ccd8c006e06eb504a77bf2
+protect()          tx 0x2f7eedb9da6bf05ce750ed26d02c2372d5e5c497d8ea4c8f442d77914a47f755
 
 mUSDC to the owner   +4,522.99
-escrow left          0.00 mWETH · rule active=False
+escrow left          0.00 mWETH · rule active=False · executed=True
 WETH held by guard   0.00
-mirrored rule state  status=3  (3 = Done)
+mirrored rules left  0  (0 = the settled rule freed its slot)
 
 the whole loop works on a bare EVM: event → react() → callback → protection.

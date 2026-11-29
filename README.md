@@ -34,14 +34,14 @@ BETA pool: second quote     ─log──▶  rule, computes the exact minOut flo
 ```
 
 
-> **Status (2026-11-29 17:05 HKT).** Live on testnet, end to end, with a clean recorded loop. One
+> **Status (2026-11-29 16:55 HKT).** Live on testnet, end to end, with a clean recorded loop. One
 > 1 mWETH sell into ALPHA left the venue quoting **2,066.70 USDC/WETH**, below the armed stop of 2,100 →
 > the Lasna contract mirrored the new reserves, computed a `minOut` of **3,989.39 mUSDC** from them and
 > requested the callback → the proxy delivered `protect()` on Base Sepolia, the guard sold the escrowed
 > 2 mWETH for **4,029.69 mUSDC** and paid the owner, **1.6 s (eight 200 ms Base blocks) after the
 > trade** — the relay's batching, not the reactive hop, is what dominates that number (an earlier loop
 > measured 1.6 s). Before it, a control run dumped 5 mWETH into the second venue, which put that quote
-> 11.4% away from the execution venue: `fires()` stayed unchanged. Tests: **77/77 pass**. `docs/run1/`
+> 11.4% away from the execution venue: `fires()` stayed unchanged. Tests: **79/79 pass**. `docs/run1/`
 > keeps the first, messier run and what it taught us. Every hash below is on a public explorer, and
 > `ops/latency.py` re-derives them from the chain instead of trusting notes.
 
@@ -146,7 +146,7 @@ only second-granular, so the end-to-end number is the Base Sepolia block distanc
 | reactive transaction → callback transaction | **≈1.6 s** |
 | origin event → position protected (end to end) | **1.6 s** — origin block 65,103,220 → callback block 65,103,228, eight Base blocks at 200 ms |
 
-Recorded on 2026-11-29 17:05 HKT. Raw record: [`evidence.json`](evidence.json) (it also keeps the raw
+Recorded on 2026-11-29 16:55 HKT. Raw record: [`evidence.json`](evidence.json) (it also keeps the raw
 timestamps and the measured clock skew between the two testnets).
 
 > Why this needs Omni: the same loop on the previous Reactive (≈7s blocks) added a fixed ~7s to
@@ -166,7 +166,7 @@ src/
   library/PulseMath.sol             price / swap-output / slippage / sqrt, all closed-form
   interfaces/                       the two interfaces the system depends on
   reactive-lib/                     vendored reactive-lib-omni (AbstractReactive, AbstractCallback, ...)
-test/                               77 tests: unit, boundary, auth, failure-rollback, fuzz
+test/                               79 tests: unit, boundary, auth, failure-rollback, fuzz
 ops/deploy.py                       idempotent deployment + wiring + demo driver
 ops/local_demo.py                   the whole loop on a bare anvil chain, no funds needed
 ops/latency.py                      finds the three txs of a loop and records the latency
@@ -205,9 +205,10 @@ python3 ops/latency.py
 # 5. read the whole system back
 python3 ops/deploy.py status
 
-# 6. dashboard (serve the repository root, then open /dashboard/)
-python3 -m http.server 8080
-#   -> http://localhost:8080/dashboard/index.html
+# 6. dashboard: serve only the dashboard folder (it holds its own copy of the data,
+#    so the throwaway key in .env.testnet is never on a served path)
+python3 -m http.server 8080 --directory dashboard
+#   -> http://localhost:8080/index.html
 ```
 
 `ops/deploy.py` caches every address in `deployments.json`, so a half-finished run can simply be
@@ -281,7 +282,7 @@ which is the wrong trade for a demo.
 
 ## 9. Test report
 
-`forge test` — 77 passing, 0 failing (see [`TEST_REPORT.md`](TEST_REPORT.md) for the full list).
+`forge test` — 79 passing, 0 failing (see [`TEST_REPORT.md`](TEST_REPORT.md) for the full list).
 Coverage highlights:
 
 * `PulseMath` — price/quote formulas against hand-computed expectations, revert paths, fuzz checks

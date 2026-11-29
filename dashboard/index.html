@@ -228,8 +228,8 @@ let D = null;
 async function boot() {
   if (window.DEPLOYMENTS) { D = window.DEPLOYMENTS; }
   else {
-    try { D = await (await fetch("../deployments.json")).json(); }
-    catch (e) { D = await (await fetch("./deployments.json")).json(); }
+    try { D = await (await fetch("./deployments.json")).json(); }
+    catch (e) { D = await (await fetch("../deployments.json")).json(); }
   }
   await refresh();
   setInterval(refresh, 10000);
@@ -313,7 +313,7 @@ async function refresh() {
       const user = "0x" + w[0].slice(24);
       const amount = toBig(w[1]);
       const stop = toBig(w[2]);
-      const state = Number(toBig(w[3]));
+      const state = Number(toBig(w[4])); // user, amount, stop, nonce, status, pendingUntil
       if (state === 1) armed += 1;
       rows.push(`<tr><td class="mono">${short(user)}</td><td class="mono">${fmt18(amount)} mWETH</td>
         <td class="mono">${fmt18(stop)}</td><td><span class="state ${STATE_CLASS[state]}">${STATE[state]}</span></td></tr>`);
@@ -330,8 +330,9 @@ async function refresh() {
     ]);
     const rw = words(rule);
     const stopPrice = toBig(rw[1]);
-    const active = toBig(rw[2]) === 1n;
-    const executed = toBig(rw[3]) === 1n;
+    const nonce = toBig(rw[2]);
+    const active = toBig(rw[3]) === 1n;
+    const executed = toBig(rw[4]) === 1n;
     document.getElementById("escrow").textContent = fmt18(toBig(words(escrow)[0])) + " mWETH";
     document.getElementById("free").textContent = fmt18(toBig(words(free)[0])) + " mWETH";
     document.getElementById("stopPrice").textContent = stopPrice ? fmt18(stopPrice) : "—";
@@ -358,7 +359,7 @@ async function refresh() {
 async function loadEvidence() {
   try {
     let evidence = window.EVIDENCE;
-    if (!evidence) evidence = await (await fetch("../evidence.json")).json();
+    if (!evidence) evidence = await (await fetch("./evidence.json")).json();
     const last = evidence[evidence.length - 1];
     if (!last) return;
     const ms = last.latencyMs;
