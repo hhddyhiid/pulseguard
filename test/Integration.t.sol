@@ -282,7 +282,8 @@ contract IntegrationTest is Test {
         assertEq(reactive.rulesLength(), 1);
         assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Armed));
 
-        // and the next crossing still fires
+        // and the next crossing still fires once the refusal cooldown has passed
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
         vm.prank(trader);
         alpha.swapExactIn(address(weth), 3e18, 0, trader, block.timestamp + 1 hours);
         _feedPoolSwap(address(alpha));

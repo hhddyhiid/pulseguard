@@ -135,11 +135,15 @@ def card_pain(dep, ev):
         draw.text((200, y + 24), title, font=font(36, bold=True), fill=TEXT)
         draw.text((200, y + 72), sub, font=font(27), fill=MUTED)
         y += 138
+    last = ev[-1] if ev else {}
+    measured = ((last.get("latencyMs") or {}).get("measured") or 0) / 1000
+    control = (dep.get("controlRuns") or [{}])[-1]
+    deviation = (control.get("deviationBps") or 0) / 100
     panel(draw, [110, 790, 1810, 900])
-    draw.text((140, 818), "PulseGuard moves the promise on-chain: two venues publish reserves,",
+    draw.text((140, 818), f"On this deployment: one paid crossing, inclusion to inclusion {measured:.2f} s;",
               font=font(30), fill=TEXT)
-    draw.text((140, 858), "a reactive contract on Lasna reads them, a guard on Base pays.", font=font(30),
-              fill=PULSE)
+    draw.text((140, 858), f"one venue pushed {deviation:.1f}% off the other, through the stop: zero requests.",
+              font=font(30), fill=PULSE)
     footer(draw)
     return image
 
@@ -170,7 +174,7 @@ def card_architecture(dep, ev):
     draw.line([(1244, 600), (1366, 600)], fill=MUTED, width=3)
     draw.text((1268, 560), "callback", font=font(19, mono=True), fill=MUTED)
     panel(draw, [110, 930, 1810, 990])
-    draw.text((140, 948), "the money never leaves the guard, and the guard never trusts a price it cannot re-read",
+    draw.text((140, 948), "the guard holds mWETH until execution, swaps on ALPHA and pays mUSDC to the owner",
               font=font(24), fill=MUTED)
     footer(draw)
     return image
@@ -190,22 +194,26 @@ def card_control(dep, ev):
     draw.text((140, 278), "after the trade", font=font(26), fill=MUTED)
     draw.text((140, 330), f"ALPHA  {fmt(alpha)}  mUSDC per mWETH", font=font(40, mono=True), fill=DANGER)
     draw.text((140, 396), f"BETA   {fmt(beta)}  mUSDC per mWETH", font=font(40, mono=True), fill=GREEN)
-    draw.text((140, 456), f"{fmt(deviation, 1)}% apart, and ALPHA is under the {fmt(stop, 0)} stop",
+    draw.text((140, 456), f"{fmt(deviation, 1)}% of ALPHA, and ALPHA is under the {fmt(stop, 0)} stop",
               font=font(28), fill=MUTED)
 
-    panel(draw, [110, 530, 1810, 720], fill=PANEL_2)
-    draw.text((140, 558), "what the reactive contract did", font=font(26), fill=MUTED)
-    draw.text((140, 606), f"fires()  {run.get('firesBefore', 0)} before  ·  {run.get('firesAfter', 0)} after  ·  "
+    panel(draw, [110, 530, 1810, 748], fill=PANEL_2)
+    draw.text((140, 556), "what the reactive contract did", font=font(26), fill=MUTED)
+    draw.text((140, 602), f"fires()  {run.get('firesBefore', 0)} before  ·  {run.get('firesAfter', 0)} after  ·  "
                           f"{run.get('firesFinal', 0)} at the end", font=font(34, mono=True), fill=TEXT)
-    draw.text((140, 664), "no callback requested: a sale needs the other venue to agree within 10%",
-              font=font(28), fill=MUTED)
+    draw.text((140, 656), "no callback: a sale needs a fresh quote from another venue within 10%",
+              font=font(25), fill=MUTED)
+    draw.text((140, 698), f"and the guard's own floors would have allowed it - the pool paid "
+                          f"{(run.get('wouldPay') or 0) / 1e6:,.2f} mUSDC against a floor of "
+                          f"{(run.get('effectiveFloor') or 0) / 1e6:,.2f}", font=font(24), fill=MUTED)
 
     anomaly = run.get("anomaly") or {}
-    panel(draw, [110, 750, 1810, 900], fill=(10, 12, 18))
-    draw.text((140, 776), f"VenueAnomaly on Lasna  {short(anomaly.get('tx'))}  block {anomaly.get('block', '—')}",
+    panel(draw, [110, 778, 1810, 916], fill=(10, 12, 18))
+    draw.text((140, 800), f"VenueAnomaly on Lasna  {short(anomaly.get('tx'))}  block {anomaly.get('block', '—')}",
               font=font(26, mono=True), fill=PULSE)
-    draw.text((140, 824), f"ALPHA restored to {fmt((run.get('alphaRestored') or 0) / 1e18)}; "
-                          f"fires still {run.get('firesFinal', 0)}", font=font(26, mono=True), fill=GREEN)
+    draw.text((140, 848), f"ALPHA restored to {fmt((run.get('alphaRestored') or 0) / 1e18)}; "
+                          f"fires still {run.get('firesFinal', 0)} and the rule still armed",
+              font=font(26, mono=True), fill=GREEN)
     footer(draw)
     return image
 
@@ -264,7 +272,8 @@ def card_latency(dep, ev):
     draw.text((870, 430), f"timestampMs {origin_ms} → {callback_ms}", font=font(22, mono=True), fill=MUTED)
     draw.text((870, 470), f"difference {measured} ms — the node's own field, not an explorer page",
               font=font(24, mono=True), fill=MUTED)
-    draw.text((870, 512), "the payload Lasna asked for is the payload Base delivered:", font=font(24), fill=MUTED)
+    draw.text((870, 512), "the decision Lasna asked for reached Base (the proxy fills only the sender):",
+              font=font(23), fill=MUTED)
     draw.text((870, 550), f"attempt {guard.get('attemptId', '—')} · rule v{guard.get('nonce', '—')} · "
                           f"minOut {(guard.get('requestedMinOut') or 0) / 1e6:,.2f}", font=font(26, mono=True),
               fill=GREEN)
@@ -273,9 +282,9 @@ def card_latency(dep, ev):
     draw.text((140, 688), "what the guard re-checked before it sold", font=font(28, bold=True), fill=WARN)
     lines = [
         f"fill {fmt((guard.get('amountOut') or 0) / 1e6)} mUSDC   ≥   floor {fmt((guard.get('effectiveMinOut') or 0) / 1e6)} mUSDC",
+        "the floor is the highest of Lasna's request, the venue's live quote and the user's own absolute floor",
         "the venue on Base Sepolia is under the stop right now, not just on Lasna",
         "the decision is seconds old, the price behind it is inside its own freshness window",
-        "the user's absolute floor and tolerance, both set on the chain that pays",
     ]
     for i, line in enumerate(lines):
         draw.text((140, 742 + i * 44), "· " + line, font=font(25), fill=TEXT if i == 0 else MUTED)
@@ -297,19 +306,21 @@ def test_count():
 def card_close(dep, ev):
     image, draw = canvas()
     kicker(draw, "reproduce it")
-    draw.text((110, 140), "Everything here is one command away.", font=font(56, bold=True), fill=TEXT)
+    draw.text((110, 140), "Everything here is two commands away.", font=font(56, bold=True), fill=TEXT)
     count = test_count()
     panel(draw, [110, 250, 940, 620])
     draw.text((140, 280), "the suite, no network needed", font=font(28), fill=MUTED)
     draw.text((140, 340), f"{count}", font=font(150, bold=True), fill=GREEN)
-    draw.text((140, 520), "passing tests, 0 failing", font=font(30), fill=TEXT)
-    draw.text((140, 566), "including duplicate deliveries, dislocated venues,\nstale decisions and a bounded attempt budget",
-              font=font(22), fill=MUTED)
+    draw.text((140, 520), "passing tests, 0 failing (TEST_REPORT.md)", font=font(28), fill=TEXT)
+    draw.text((140, 566), "single-venue refusal, abandon receipts, idempotent re-announcement,\nduplicate deliveries, stale decisions, a bounded attempt budget",
+              font=font(21), fill=MUTED)
 
     panel(draw, [980, 250, 1810, 620], fill=PANEL_2)
-    draw.text((1010, 280), "one command", font=font(28), fill=MUTED)
-    for i, line in enumerate(["make verify", "python3 ops/verify_chain.py", "python3 ops/local_demo.py"]):
-        draw.text((1010, 336 + i * 52), line, font=font(30, mono=True), fill=PULSE)
+    draw.text((1010, 280), "two commands, no wallet key", font=font(28), fill=MUTED)
+    draw.text((1010, 330), "local build, tests and control", font=font(22), fill=MUTED)
+    draw.text((1010, 360), "./verify.sh", font=font(30, mono=True), fill=PULSE)
+    draw.text((1010, 420), "public receipt audit (bare Python 3)", font=font(22), fill=MUTED)
+    draw.text((1010, 450), "python3 ops/verify_chain.py", font=font(30, mono=True), fill=PULSE)
     draw.text((1010, 520), "every hash on this page re-derives from the chain", font=font(24), fill=MUTED)
 
     panel(draw, [110, 660, 1810, 930], fill=(10, 12, 18))
@@ -347,17 +358,17 @@ def narration(dep, ev):
         "PulseGuard moves the promise on-chain. Two Base Sepolia pools publish their reserves in their own "
         "swap logs. A reactive contract on Lasna mirrors both, and a guard on Base holds the position.",
         # 03 - control (about 15 s)
-        f"First, the attack. One venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent down, "
-        f"through the {stop:,.0f} stop. Lasna reports the dislocation and asks for no callback. "
-        "Nothing is sold, and the rule stays armed.",
+        f"First, the attack. One venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent below the "
+        f"other, through the {stop:,.0f} stop, and still above the owner's floor. Lasna reports the dislocation "
+        "and asks for no callback. Nothing is sold, and the rule stays armed.",
         # 04 - transactions (about 15 s)
-        "Then the real signal. Trade one: the execution venue's own quote crosses the stop. Transaction two "
-        "on Lasna confirms the second venue agrees and requests the callback. Transaction three: the guard "
-        "sells the position and pays the owner.",
+        "Then the real signal. One: the execution venue's quote crosses the stop. Two, on Lasna: another "
+        "venue's fresh quote is inside ten percent, so the callback is requested. Three: the guard sells and "
+        "pays the owner.",
         # 05 - latency (about 20 s)
-        f"From the trade to the payment: {measured / 1000:.2f} seconds. {lat.get('blocks', 0)} Base blocks, "
-        f"measured from the nodes' own headers. The guard paid {(guard.get('amountOut') or 0) / 1e6:,.0f} "
-        "mUSDC against a floor it derived itself, after re-reading the venue on its own chain.",
+        f"From the trade to the payment: {measured / 1000:.2f} seconds, {lat.get('blocks', 0)} Base blocks, from "
+        f"the nodes' own headers. Lasna asked for {(guard.get('requestedMinOut') or 0) / 1e6:,.0f}; the guard "
+        f"re-read the venue and the owner's floors on Base and paid {(guard.get('amountOut') or 0) / 1e6:,.0f}.",
         # 06 - close (about 13 s)
         f"{test_count()} tests, no network needed: duplicate deliveries, a dislocated venue, an expired "
         "decision, and an attempt budget that ends a rule instead of retrying for ever. Every hash here "

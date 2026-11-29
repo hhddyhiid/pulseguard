@@ -113,9 +113,9 @@
       <div class="note" id="betaReserves">reserves —</div>
     </div>
     <div class="card">
-      <div class="label">Trigger price at ALPHA, the execution venue (corroborated by BETA)</div>
+      <div class="label">Latest mirrored ALPHA quote (the execution venue)</div>
       <div class="value" style="color: var(--pulse)"><span id="triggerPrice">—</span><span class="unit">USDC/WETH</span></div>
-      <div class="note">Mirrored on Lasna, recomputed on every log</div>
+      <div class="note" id="corroboration">corroboration —</div>
     </div>
   </div>
 
@@ -150,6 +150,7 @@
         <tr><th>Free balance</th><td class="mono" id="free">—</td></tr>
         <tr><th>Stop price</th><td class="mono" id="stopPrice">—</td></tr>
         <tr><th>Your tolerance</th><td class="mono" id="tolerance">—</td></tr>
+        <tr><th>Your absolute floor</th><td class="mono" id="absoluteFloor">—</td></tr>
         <tr><th>Refused attempts</th><td class="mono" id="attempts">—</td></tr>
         <tr><th>Venue's own price</th><td class="mono" id="venueSpot">—</td></tr>
         <tr><th>Rules armed here</th><td class="mono" id="activeRules">—</td></tr>
@@ -212,6 +213,7 @@ const SELECTORS = {
   rulesLength: "0x0b5850a8",
   ruleAt: "0x63a6fef6",
   currentTriggerPrice: "0x187a5df8",
+  corroborationStatus: "0x80993d5b",
   fires: "0xafa5088f",
   lastTriggerPrice: "0xfcfeb11c",
   lastFireAt: "0xaaf154b9",
@@ -270,8 +272,8 @@ function fmt6(v, digits = 2) {
   return s.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 const short = (a) => (a ? a.slice(0, 6) + "…" + a.slice(-4) : "—");
-const STATE = ["None", "Armed", "Pending", "Done", "Failed"];
-const STATE_CLASS = ["s-none", "s-armed", "s-pending", "s-done", "s-failed"];
+const STATE = ["None", "Armed", "Pending", "Done", "Failed", "Abandoning", "Cancelled"];
+const STATE_CLASS = ["s-none", "s-armed", "s-pending", "s-done", "s-failed", "s-pending", "s-none"];
 
 async function refresh() {
   try {
@@ -291,11 +293,24 @@ async function refresh() {
     document.getElementById("betaReserves").textContent =
       `reserves ${fmt6(bUsdc)} mUSDC · ${fmt18(bWeth)} mWETH`;
 
-    const trigger = await call("lasna", D.reactive, SELECTORS.currentTriggerPrice);
+    const [trigger, corr] = await Promise.all([
+      call("lasna", D.reactive, SELECTORS.currentTriggerPrice),
+      call("lasna", D.reactive, SELECTORS.corroborationStatus),
+    ]);
     const triggerValue = toBig(words(trigger)[0]);
     // zero is the contract's sentinel for "no quote": the venue has not published inside the freshness limit
     document.getElementById("triggerPrice").textContent =
       triggerValue === 0n ? "quote unavailable or expired" : fmt18(triggerValue) + " ";
+    // The card is the raw execution-venue quote. Whether anything would act on it is a separate verdict, and
+    // it is the contract's own view, not a label this page decides.
+    const cw = words(corr);
+    const execPrice = toBig(cw[0]), fresh = Number(toBig(cw[1])), agree = Number(toBig(cw[2]));
+    const disagree = Number(toBig(cw[3])), ok = toBig(cw[4]) === 1n;
+    document.getElementById("corroboration").textContent =
+      execPrice === 0n ? "no fresh quote from the execution venue"
+        : ok ? `corroborated by ${agree} other venue${agree === 1 ? "" : "s"}`
+        : disagree > 0 ? `not corroborated: ${disagree} fresh quote${disagree === 1 ? "" : "s"} outside the 10% band`
+        : "not corroborated: no fresh quote from any other venue";
 
     const [ruleCount, fires, minOut, lastFireAt, execPoolHex] = await Promise.all([
       call("lasna", D.reactive, SELECTORS.rulesLength),
@@ -329,7 +344,7 @@ async function refresh() {
     }
     document.getElementById("rulesArmed").textContent = armed;
     document.getElementById("ruleRows").innerHTML = rows.join("") ||
-      `<tr><td colspan="4" class="note">no rule mirrored yet</td></tr>`;
+      `<tr><td colspan="4" class="note">no active mirrored rules</td></tr>`;
 
     const user = "0x" + "0".repeat(24) + D.user.replace(/^0x/, "").toLowerCase();
     const [escrow, free, rule] = await Promise.all([
@@ -337,19 +352,23 @@ async function refresh() {
       call("base", D.guard, SELECTORS.freeBalance + pad(user)),
       call("base", D.guard, SELECTORS.ruleOf + pad(user)),
     ]);
-    // Rule { amountWeth, stopPrice, nonce, maxSlippageBps, attempts, active, executed, updatedAt }
+    // PositionGuard.Rule, in declaration order:
+    //   amountWeth, stopPrice, nonce, maxSlippageBps, minOutAbsolute, attempts, active, executed,
+    //   updatedAt, lastAttempt
     const rw = words(rule);
     const stopPrice = toBig(rw[1]);
     const nonce = toBig(rw[2]);
     const userTolerance = Number(toBig(rw[3]));
-    const attempts = Number(toBig(rw[4]));
-    const active = toBig(rw[5]) === 1n;
-    const executed = toBig(rw[6]) === 1n;
+    const minOutAbsolute = toBig(rw[4]);
+    const attempts = Number(toBig(rw[5]));
+    const active = toBig(rw[6]) === 1n;
+    const executed = toBig(rw[7]) === 1n;
     document.getElementById("escrow").textContent = fmt18(toBig(words(escrow)[0])) + " mWETH";
     document.getElementById("free").textContent = fmt18(toBig(words(free)[0])) + " mWETH";
     document.getElementById("stopPrice").textContent = stopPrice ? fmt18(stopPrice) : "—";
     document.getElementById("tolerance").textContent = stopPrice ? userTolerance + " bps" : "—";
     document.getElementById("attempts").textContent = stopPrice ? attempts : "—";
+    document.getElementById("absoluteFloor").textContent = stopPrice ? fmt6(minOutAbsolute) + " mUSDC" : "—";
     const badge = document.getElementById("ruleState");
     const state = active ? 1 : executed ? 3 : 0;
     badge.className = "state " + STATE_CLASS[state];
@@ -369,7 +388,7 @@ async function refresh() {
     const isPaused = toBig(words(paused)[0]) === 1n;
     status.className = "pill" + (isPaused ? "" : " live");
     status.innerHTML = `<span class="dot" style="background:${isPaused ? "#ff7a8a" : "#7ef0b3"}"></span>` +
-      (isPaused ? "PAUSED" : "LIVE · subscribed to 11 logs");
+      (isPaused ? "PAUSED" : "LIVE · 13 subscriptions across 10 event signatures");
 
     await loadEvidence();
     document.getElementById("tick").textContent = "· updated " + new Date().toLocaleTimeString();
@@ -393,7 +412,7 @@ async function loadEvidence() {
     document.getElementById("hop1").innerHTML =
       `<a href="${last.origin.explorer}" target="_blank">${short(last.origin.tx)}</a> · block ${last.origin.block}`;
     document.getElementById("hop2").innerHTML =
-      `<a href="${last.reactive.explorer}" target="_blank">${short(last.reactive.tx)}</a> · inside one Lasna second`;
+      `<a href="${last.reactive.explorer}" target="_blank">${short(last.reactive.tx)}</a> · Lasna block ${last.reactive.block}`;
     document.getElementById("hop3").innerHTML =
       `<a href="${last.callback.explorer}" target="_blank">${short(last.callback.tx)}</a> · ${(measured / 1000).toFixed(2)} s end to end`;
     document.getElementById("loopNote").textContent =

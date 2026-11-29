@@ -49,7 +49,7 @@ def topic(signature):
     return out.stdout.strip()
 
 
-RULE_PROTECTED_TOPIC = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
+RULE_PROTECTED_TOPIC = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)")
 PROTECTION_REQUESTED_TOPIC = topic("ProtectionRequested(address,uint256,uint256,address,uint256)")
 VENUE_ANOMALY_TOPIC = topic("VenueAnomaly(address,uint256,uint256)")
 PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)")[2:10]
@@ -253,6 +253,11 @@ def main():
     measured = (callback_ms - origin_ms) if (origin_ms is not None and callback_ms is not None) else None
 
     amount_in, amount_out, trigger_price, effective_min_out, nonce = protected[:5]
+    attempt_id_event = protected[5] if len(protected) > 5 else None
+    if attempt_id_event is not None and attempt_id_event != requested["attemptId"]:
+        raise SystemExit(
+            f"the guard's RuleProtected names attempt {attempt_id_event}, Lasna asked for {requested['attemptId']}"
+        )
     if not (amount_out >= requested["minOut"]):
         raise SystemExit(f"the fill {amount_out} is under the requested floor {requested['minOut']}")
 
@@ -312,7 +317,9 @@ def main():
             "amountOut": amount_out,
             "triggerPrice": trigger_price,
             "nonce": nonce,
-            "attemptId": requested["attemptId"],
+            # From the guard's own event (and the calldata that produced it), not copied from the request.
+            "attemptId": attempt_id_event,
+            "attemptIdInCalldata": requested["attemptId"],
         },
         "latencyMs": {
             "measured": measured,

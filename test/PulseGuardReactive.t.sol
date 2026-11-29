@@ -22,7 +22,7 @@ contract PulseGuardReactiveTest is Test {
     uint256 internal constant RULE_CANCELLED_TOPIC_0 =
         uint256(keccak256("RuleCancelled(address,uint256,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
-        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)"));
+        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_FAILED_TOPIC_0 =
         uint256(keccak256("RuleFailed(address,uint256,string,uint256,uint256)"));
     uint256 internal constant RULE_ATTEMPT_TOPIC_0 =
@@ -65,8 +65,8 @@ contract PulseGuardReactiveTest is Test {
     // -------------------------------------------------------------------------------------------
 
     function test_subscriptions_coverVenuesAndGuard() public view {
-        // 2 venues x (Sync + V2 Sync + Swap) + 6 guard events
-        assertEq(sys.activeSubscriptions(), 12);
+        // 2 venues x (Sync + V2 Sync + Swap) + 7 guard events
+        assertEq(sys.activeSubscriptions(), 13);
     }
 
     function test_pause_unsubscribesEverything() public {
@@ -76,15 +76,15 @@ contract PulseGuardReactiveTest is Test {
 
         vm.prank(owner);
         reactive.unpause();
-        assertEq(sys.activeSubscriptions(), 12);
+        assertEq(sys.activeSubscriptions(), 13);
     }
 
     function test_removeVenue_dropsSubscriptions() public {
         vm.prank(owner);
         reactive.removeVenue(poolB);
 
-        // one venue left: Sync + V2 Sync + Swap, plus the six guard events
-        assertEq(sys.activeSubscriptions(), 9);
+        // one venue left: Sync + V2 Sync + Swap, plus the seven guard events
+        assertEq(sys.activeSubscriptions(), 10);
         assertEq(reactive.venuesLength(), 1);
         assertEq(reactive.execPool(), poolA);
     }
@@ -175,8 +175,8 @@ contract PulseGuardReactiveTest is Test {
     }
 
     /// @dev A venue's own timestamp is bounded before it is narrowed: a wild value is dropped (and recorded)
-    ///      instead of wrapping into a uint64 that would make every later evaluation revert.
-    function test_wildOriginTimestampIsDroppedNotConverted() public {
+    ///      and the venue loses its price, instead of the mirror inventing a fresh observation time for it.
+    function test_wildOriginTimestampIsDroppedNotInvented() public {
         _registerRule(bob, 2e18, 2_400e18);
 
         vm.prank(SYSTEM);
@@ -184,9 +184,9 @@ contract PulseGuardReactiveTest is Test {
             _record(BASE_SEPOLIA, poolA, SYNC_TOPIC_0, address(0), abi.encode(194_000e6, 81e18, type(uint256).max - 1))
         );
 
-        // the reserves were still applied, the observation time fell back to the mirror's own clock
-        assertEq(reactive.currentTriggerPrice(), (uint256(194_000e6) * 1e12 * 1e18) / 81e18);
-        assertEq(sys.requestsLength(), 1); // and the rule could still be evaluated
+        // the venue published a time that cannot be one, so it has no price: nothing is judged on it
+        assertEq(reactive.currentTriggerPrice(), 0);
+        assertEq(sys.requestsLength(), 0);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -278,14 +278,44 @@ contract PulseGuardReactiveTest is Test {
         assertEq(reactive.ruleAt(0).nonce, 3);
     }
 
-    /// @dev The same version may be re-announced while the rule is tracked (the guard's syncRule path), and
-    /// that refresh must not create a second slot.
-    function test_sameVersionReAnnouncementIsAcceptedOnce() public {
-        _registerRule(bob, 2e18, 2_400e18); // v1
+    /// @dev The same version re-announced while the rule is tracked is a no-op: a redelivery (or a
+    /// `syncRule()` refresh) must not reset the status, the cooldown or the attempt budget, and must not
+    /// give an in-flight request a second chance to be issued.
+    function test_sameVersionReAnnouncementChangesNothing() public {
+        _registerRuleWithNonce(bob, 2e18, 2_400e18, 1);
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18); // fires attempt 1, pending
+        assertEq(sys.requestsLength(), 1);
+        assertEq(reactive.ruleAt(0).attemptId, 1);
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Pending));
+
+        // a redelivery of the same version, carrying different numbers for good measure
         _registerRuleWithNonce(bob, 1e18, 2_300e18, 1);
+
         assertEq(reactive.rulesLength(), 1);
-        assertEq(reactive.ruleAt(0).amountWeth, 1e18);
-        assertEq(reactive.ruleAt(0).stopPrice, 2_300e18);
+        assertEq(reactive.ruleAt(0).amountWeth, 2e18); // untouched
+        assertEq(reactive.ruleAt(0).stopPrice, 2_400e18);
+        assertEq(reactive.ruleAt(0).attemptId, 1);
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Pending));
+        assertEq(sys.requestsLength(), 1); // and no second request was issued
+    }
+
+    /// @dev A strictly newer version starts with a clean budget: the attempts an old version spent cannot
+    /// follow the user into the rule they armed afterwards.
+    function test_newVersionStartsWithAFreshBudget() public {
+        _registerRuleWithNonce(bob, 2e18, 2_400e18, 1);
+        for (uint256 i = 0; i < 2; i++) {
+            vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(194_000 - i) * 1e6, 81e18);
+        }
+        assertEq(reactive.ruleAt(0).attempts, 2);
+
+        // the user replaces the rule (a new version) while the old slot is still here; the stop is below the
+        // current price so the re-registration itself does not fire
+        _registerRuleWithNonce(bob, 2e18, 2_000e18, 2);
+        assertEq(reactive.ruleAt(0).attempts, 0);
+        assertEq(reactive.ruleAt(0).attemptId, 0);
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Armed));
     }
 
     /// @dev A tolerance that cannot be decoded as a narrow type is rejected, not allowed to revert react().
@@ -333,12 +363,12 @@ contract PulseGuardReactiveTest is Test {
                 guardAddr,
                 RULE_PROTECTED_TOPIC_0,
                 bob,
-                abi.encode(2e18, 4_800e6, 2_495e18, 4_750e6, 2, block.timestamp)
+                abi.encode(2e18, 4_800e6, 2_495e18, 4_750e6, 2, 1, block.timestamp)
             )
         );
 
         assertEq(reactive.rulesLength(), 0);
-        (,,, uint256 seenNonce,,,,,,) = reactive.rules(bob);
+        (,,, uint256 seenNonce,,,,,,,) = reactive.rules(bob);
         assertEq(seenNonce, 2); // the version is remembered after the slot is freed
 
         // a late registration of the finished version must not revive it
@@ -455,7 +485,7 @@ contract PulseGuardReactiveTest is Test {
                 guardAddr,
                 RULE_PROTECTED_TOPIC_0,
                 bob,
-                abi.encode(2e18, 4_800e6, 2_395e18, 4_750e6, 1, block.timestamp)
+                abi.encode(2e18, 4_800e6, 2_395e18, 4_750e6, 1, 1, block.timestamp)
             )
         );
 
@@ -552,15 +582,69 @@ contract PulseGuardReactiveTest is Test {
         assertEq(reactive.fires(), 1);
     }
 
-    /// @dev A venue that stops publishing cannot silence the protection: with no fresh quote from BETA the
-    /// execution venue's own price is the only price there is.
-    function test_staleSecondVenueDoesNotBlockTheTrigger() public {
+    /// @dev A stale second venue is an absent vote, not consent: the execution venue's price alone cannot
+    /// carry a sale, so the trigger is withheld until something independent corroborates it again.
+    function test_staleSecondVenueBlocksTheSingleVenueTrigger() public {
         _registerRule(bob, 2e18, 2_400e18);
         vm.warp(block.timestamp + reactive.MAX_QUOTE_AGE() + 1);
 
-        // BETA's quote is now stale; a fresh ALPHA log is the whole picture
+        // BETA's quote has expired; a fresh ALPHA log through the stop is not enough on its own
         _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18);
+        assertEq(sys.requestsLength(), 0);
+        assertEq(reactive.fires(), 0);
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Armed));
+
+        // once BETA publishes a fresh quote inside the band, the same kind of log does fire
+        _sync(poolB, BASE_SEPOLIA, 194_500e6, 81e18);
         assertEq(sys.requestsLength(), 1);
+        assertEq(reactive.fires(), 1);
+    }
+
+    /// @dev A deployment with one venue has no corroboration at all: it does not fire, and it says so.
+    function test_singleVenueDeploymentCannotFire() public {
+        PulseGuardReactive fresh = new PulseGuardReactive(owner);
+        vm.startPrank(owner);
+        fresh.addVenue(BASE_SEPOLIA, poolA, 30, true, 1e12);
+        fresh.setDestination(BASE_SEPOLIA, guardAddr, 100);
+        fresh.setExecPool(poolA);
+        vm.stopPrank();
+
+        vm.prank(SYSTEM);
+        fresh.react(_record(BASE_SEPOLIA, poolA, SYNC_TOPIC_0, address(0), abi.encode(190_000e6, 81e18, block.timestamp)));
+        vm.prank(SYSTEM);
+        fresh.react(
+            _record(
+                BASE_SEPOLIA,
+                guardAddr,
+                RULE_REGISTERED_TOPIC_0,
+                bob,
+                abi.encode(2e18, 2_600e18, 1, uint16(150), 0, block.timestamp)
+            )
+        );
+        assertEq(fresh.fires(), 0);
+        assertEq(sys.requestsLength(), 0);
+    }
+
+    /// @dev The view the dashboard reads separates the raw quote from the corroboration verdict.
+    function test_corroborationStatusReportsVotes() public {
+        (uint256 price, uint256 fresh, uint256 agreeing, uint256 disagreeing, bool ok) = reactive.corroborationStatus();
+        assertEq(price, 2_500e18);
+        assertEq(fresh, 1);
+        assertEq(agreeing, 1);
+        assertEq(disagreeing, 0);
+        assertTrue(ok);
+
+        _sync(poolB, BASE_SEPOLIA, 120_000e6, 100e18); // 1,200: far outside the band
+        (price, fresh, agreeing, disagreeing, ok) = reactive.corroborationStatus();
+        assertEq(fresh, 1);
+        assertEq(agreeing, 0);
+        assertEq(disagreeing, 1);
+        assertFalse(ok);
+
+        vm.warp(block.timestamp + reactive.MAX_QUOTE_AGE() + 1);
+        (price,,, , ok) = reactive.corroborationStatus();
+        assertEq(price, 0); // the execution venue's own quote is stale too
+        assertFalse(ok);
     }
 
     function test_maxFiresPerReactAndCursorRotation() public {
@@ -722,9 +806,9 @@ contract PulseGuardReactiveTest is Test {
         assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Pending));
     }
 
-    /// @dev Five unanswered attempts end the rule: the mirror tells the guard to abandon it, so the escrow
-    /// cannot stay locked behind a callback the network cannot deliver.
-    function test_exhaustedAttemptsEndTheRuleWithAnAbandon() public {
+    /// @dev Five unanswered attempts ask the guard to end the rule; the mirror keeps its record (and the
+    /// slot) until the guard's own end-of-rule event confirms it. Asking is not an acknowledgement.
+    function test_exhaustedAttemptsAskForAnAbandonAndWaitForItsReceipt() public {
         _registerRule(bob, 2e18, 2_400e18);
 
         // Each round starts the price below the stop (2,350 against BETA's 2,500: inside the 10% band) and
@@ -739,14 +823,65 @@ contract PulseGuardReactiveTest is Test {
         assertEq(reactive.ruleAt(0).attempts, reactive.MAX_DELIVERY_ATTEMPTS());
         assertEq(sys.abandonRequests(), 0);
 
-        // the sixth round has no budget left: the rule is ended on both chains instead of retried for ever
+        // the sixth round has no budget left: the guard is asked to end the rule
         vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
         _swap(poolA, BASE_SEPOLIA, 1e18, 234_994e6, 100e18);
 
-        assertEq(reactive.rulesLength(), 0);
         assertEq(sys.abandonRequests(), 1);
         assertEq(sys.lastAbandonUser(), bob);
         assertEq(sys.lastAbandonNonce(), 1);
+        assertEq(reactive.rulesLength(), 1); // still tracked: Base has not confirmed yet
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Abandoning));
+
+        // a further round re-asks (bounded), and still does not forget the rule
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 234_993e6, 100e18);
+        assertEq(sys.abandonRequests(), 2);
+        assertEq(reactive.rulesLength(), 1);
+
+        // the guard's own end-of-rule event is the acknowledgement that frees the slot
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(
+                BASE_SEPOLIA,
+                guardAddr,
+                RULE_FAILED_TOPIC_0,
+                bob,
+                abi.encode(2e18, "ATTEMPTS_EXHAUSTED", 1, block.timestamp)
+            )
+        );
+        assertEq(reactive.rulesLength(), 0);
+        (,,, uint256 seenNonce,,,,,,,) = reactive.rules(bob);
+        assertEq(seenNonce, 1); // the version is still remembered
+    }
+
+    /// @dev When the abandon request itself cannot be scheduled, the mirror keeps the rule and retries; after
+    /// the bounded number of tries it stops paying REACT for it and says so, but it never pretends the rule
+    /// is gone while Base still holds it.
+    function test_unacknowledgedAbandonKeepsTheRecordAndStopsRetrying() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        sys.setAbandonRevertFor(bob, true);
+
+        for (uint256 i = 1; i <= reactive.MAX_DELIVERY_ATTEMPTS(); i++) {
+            vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(235_000 - i) * 1e6, 100e18);
+        }
+
+        for (uint256 round = 0; round < reactive.MAX_ABANDON_TRIES(); round++) {
+            vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(234_990 - round) * 1e6, 100e18);
+        }
+
+        assertEq(reactive.rulesLength(), 1);
+        assertEq(reactive.ruleAt(0).abandonTries, reactive.MAX_ABANDON_TRIES());
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Abandoning));
+
+        // no further request is made, and the record stays
+        uint256 tries = reactive.ruleAt(0).abandonTries;
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 234_980e6, 100e18);
+        assertEq(reactive.ruleAt(0).abandonTries, tries);
+        assertEq(reactive.rulesLength(), 1);
     }
 
     /// @dev A rule that can never be priced runs out of budget the same way, instead of sitting armed for
@@ -762,8 +897,9 @@ contract PulseGuardReactiveTest is Test {
         }
 
         assertEq(sys.requestsLength(), 0); // nothing was ever fired
-        assertEq(reactive.rulesLength(), 0); // and the rule was abandoned rather than left armed
-        assertEq(sys.abandonRequests(), 1);
+        assertEq(sys.abandonRequests(), 1); // the guard was asked to end it
+        assertEq(reactive.rulesLength(), 1); // ...and the mirror still holds the rule until that is confirmed
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Abandoning));
     }
 
     /// @dev A scheduler that refuses one rule's callback must not unwind the reaction, the reserve update or
@@ -782,6 +918,115 @@ contract PulseGuardReactiveTest is Test {
         assertEq(sys.requestsLength(), 1);
         assertEq(sys.lastCallbackUser(), carol);
         assertEq(reactive.fires(), 1);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // Review round 3: the fixes must not leave a hole of their own
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev A venue that publishes the *same* reserves again at a later time is still standing behind that
+    /// price: its quote must not age out just because nobody traded.
+    function test_sameReservesWithANewTimestampRefreshTheQuote() public {
+        vm.warp(block.timestamp + reactive.MAX_QUOTE_AGE() + 1);
+        assertEq(reactive.currentTriggerPrice(), 0); // the quote aged out
+
+        // the venue republishes exactly the same reserves, now
+        _sync(poolA, BASE_SEPOLIA, 200_000e6, 80e18);
+        assertEq(reactive.currentTriggerPrice(), 2_500e18);
+    }
+
+    /// @dev A rule waiting for the guard to confirm its end must keep asking even when nothing can be priced:
+    /// an unpriceable venue is one of the ways a rule gets stuck in the first place.
+    function test_abandonRetriesWithoutAPrice() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        for (uint256 i = 1; i <= reactive.MAX_DELIVERY_ATTEMPTS(); i++) {
+            vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(235_000 - i) * 1e6, 100e18);
+        }
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 234_994e6, 100e18); // first abandon request
+        assertEq(sys.abandonRequests(), 1);
+
+        // the execution venue loses its quote entirely, and then BETA publishes: react() runs, but there is no
+        // price to decide on. The abandon retry must not be waiting for one.
+        _sync(poolA, BASE_SEPOLIA, 0, 0);
+        assertEq(reactive.currentTriggerPrice(), 0);
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+        _sync(poolB, BASE_SEPOLIA, 201_000e6, 80e18);
+        assertEq(sys.abandonRequests(), 2);
+    }
+
+    /// @dev The guard answering "I have no active rule at this version" is the acknowledgement that was lost
+    /// with the end-of-rule event: the mirror stops tracking the rule instead of chasing it for ever.
+    function test_ignoredCallbackSettlesAnAbandoningRule() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        for (uint256 i = 1; i <= reactive.MAX_DELIVERY_ATTEMPTS(); i++) {
+            vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+            _swap(poolA, BASE_SEPOLIA, 1e18, uint256(235_000 - i) * 1e6, 100e18);
+        }
+        vm.warp(block.timestamp + reactive.RETRY_COOLDOWN() + 1);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 234_994e6, 100e18);
+        assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Abandoning));
+
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(
+                BASE_SEPOLIA,
+                guardAddr,
+                uint256(keccak256("RuleCallbackIgnored(address,string,uint256,uint256)")),
+                bob,
+                abi.encode("NO_ACTIVE_RULE", uint256(1), block.timestamp)
+            )
+        );
+        assertEq(reactive.rulesLength(), 0);
+        (,,, uint256 seenNonce, , PulseGuardReactive.RuleStatus seenStatus,,,,,) = reactive.rules(bob);
+        assertEq(seenNonce, 1);
+        assertEq(uint256(seenStatus), uint256(PulseGuardReactive.RuleStatus.Cancelled));
+    }
+
+    /// @dev A late `RuleCancelled` for a version that was *paid* cannot rewrite the outcome: the record keeps
+    /// saying the protection executed.
+    function test_cancellationCannotOverwriteAPaidOutcome() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18);
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(
+                BASE_SEPOLIA,
+                guardAddr,
+                RULE_PROTECTED_TOPIC_0,
+                bob,
+                abi.encode(2e18, 4_800e6, 2_395e18, 4_750e6, 1, 1, block.timestamp)
+            )
+        );
+        assertEq(reactive.rulesLength(), 0);
+
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_CANCELLED_TOPIC_0, bob, abi.encode(2e18, 1, block.timestamp))
+        );
+        (,,,, , PulseGuardReactive.RuleStatus seenStatus,,,,,) = reactive.rules(bob);
+        assertEq(uint256(seenStatus), uint256(PulseGuardReactive.RuleStatus.Done));
+    }
+
+    /// @dev A rule whose scheduling keeps failing at the head of the table must not starve the ones behind it:
+    /// the cursor advances for every attempt, not only for the ones that succeed.
+    function test_cursorAdvancesPastFailingRules() public {
+        address carol = makeAddr("carol");
+        address dave = makeAddr("dave");
+        address erin = makeAddr("erin");
+        _registerRule(bob, 1e18, 2_400e18);
+        _registerRule(carol, 1e18, 2_400e18);
+        _registerRule(dave, 1e18, 2_400e18);
+        _registerRule(erin, 1e18, 2_400e18);
+        sys.setRevertFor(bob, true);
+
+        _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18);
+        assertEq(sys.requestsLength(), 2); // bob's refusal did not stop carol and dave
+
+        _swap(poolA, BASE_SEPOLIA, 1e18, 193_000e6, 82e18);
+        assertEq(sys.requestsLength(), 3);
+        assertEq(sys.lastCallbackUser(), erin); // the tail of the table got its turn
     }
 
     // -------------------------------------------------------------------------------------------
@@ -820,24 +1065,22 @@ contract PulseGuardReactiveTest is Test {
         );
     }
 
-    /// @dev A real Uniswap-V2 pair publishes reserves as `Sync(uint112,uint112)`; the mirror accepts both shapes.
-    function test_uniswapV2SyncShapeIsMirrored() public {
+    /// @dev A plain Uniswap-V2 `Sync(uint112,uint112)` carries reserves but no observation time. The mirror
+    /// accepts the shape (that is how a real V2 pair is followed) but does not price it: a quote with no
+    /// trustworthy time is how a late delivery becomes a fresh price.
+    function test_uniswapV2SyncShapeIsMirroredButNotPriced() public {
         _registerRule(bob, 2e18, 2_400e18);
 
         vm.prank(SYSTEM);
         reactive.react(
-            _record(BASE_SEPOLIA, poolA, V2_SYNC_TOPIC_0, address(0), abi.encode(uint112(250_000e6), uint112(100e18)))
-        );
-        assertEq(reactive.currentTriggerPrice(), 2_500e18);
-        assertEq(sys.requestsLength(), 0);
-
-        // The same pair trades down 4%: the V2-shaped log alone must be enough to fire the rule.
-        vm.prank(SYSTEM);
-        reactive.react(
             _record(BASE_SEPOLIA, poolA, V2_SYNC_TOPIC_0, address(0), abi.encode(uint112(240_000e6), uint112(100e18)))
         );
-        assertEq(reactive.lastTriggerPrice(), 2_400e18);
-        assertEq(sys.requestsLength(), 1);
+        assertEq(reactive.currentTriggerPrice(), 0); // reserves, but no publication time
+        assertEq(sys.requestsLength(), 0);
+
+        // a timestamped log from the same venue prices it again (different reserves, so it is a new state)
+        _sync(poolA, BASE_SEPOLIA, 241_000e6, 100e18);
+        assertEq(reactive.currentTriggerPrice(), 2_410e18);
     }
 
     /// @dev A malformed payload on a subscribed topic must be dropped: a revert here is still billed.

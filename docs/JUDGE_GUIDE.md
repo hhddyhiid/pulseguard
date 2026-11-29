@@ -1,37 +1,44 @@
 # A judge's two-minute path through PulseGuard
 
 Everything here is on public testnets and needs no wallet, no key, no setup. Every number in this file is
-generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`, and all of it is re-checkable
-with `python3 ops/verify_chain.py`, which re-derives the same numbers from the pinned receipts and exits
-non-zero if any of them disagrees.
+generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`. The three transactions below are
+re-checked field by field by `python3 ops/verify_chain.py`, which exits non-zero if any of the checks in that
+script disagrees with the record; what that script covers - and what it does not - is listed at the end.
 
 ## 1. Look at the loop that ran (30 s)
 
 | Step | What to look for | Link |
 | --- | --- | --- |
-| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the armed stop of 2,400 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xcb88fbb19217e6376c669c0b866856ffef671a7acdaa46f15c45a658fdd17720) |
-| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0x010b44517c930fd2dffb6592c374fa3e2945d1ab9bf43b2cfafbb59f09dfddfb) |
-| Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x9628043c17de9a9e6aa87a7abbbdf277c9a7f039a0f1a86085133bf8947ff9df) |
+| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the armed stop of 2,400 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) |
+| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) |
+| Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) |
 
-Blocks 65181563 -> Lasna 9538338 -> 65181568:
-**5 Base blocks of 200 ms, 1.00 s** from the trade to the payment. Timing: 1000 ms, read from the two Base block headers' own `timestampMs` fields (1795958181400 -> 1795958182400).
+Blocks 65208154 -> Lasna 9543237 -> 65208159:
+**5 Base blocks of 200 ms, 1.00 s** from the trade to the payment. Timing: 1000 ms, read from the two Base block headers' own `timestampMs` fields (1795963499600 -> 1795963500600).
 The individual hops are not observable from the two ledgers and are not claimed.
 
 The guard's own event in the callback transaction is the record: `amountIn` 2.00 mWETH,
-`amountOut` 4,522.18 mUSDC, `minOut` 4,476.96 mUSDC,
-`triggerPrice` 2,322.36, `nonce` 1, `attemptId` 1.
-The delivered `protect(...)` payload is identical to the one Lasna asked for, field by field, with the proxy
-filling in the sender.
+`amountOut` 4,522.27 mUSDC, `minOut` 4,477.05 mUSDC,
+`triggerPrice` 2,322.41, `nonce` 1, `attemptId` 1
+(the event carries the attempt id, and so does the calldata that produced it).
+
+Of the eight `protect(...)` arguments, seven are byte-identical to the payload Lasna asked for. The eighth,
+`sender`, is the zero word in the request: the callback proxy replaces it with the reactive contract's own
+address, and the guard checks that address before doing anything. That is the one field the two chains do not
+agree on, and it is stated here rather than glossed as "identical, field by field".
 
 ## 2. Check that it is selective, not "anything fires" (20 s)
 
 The control run pushed the *execution* venue - the pool the position would be sold into - to
-2,163.78, 13.4% away from the second venue and **below** the
-2,400 stop. That is what a manipulated pool looks like, and the answer was no callback at all: `fires()`
+2,199.39, 13.7% of its own price away from the second venue and
+**below** the 2,400 stop. It was deliberately not pushed so far that the guard would have refused anyway:
+at that price the pool would have paid 4,285.41 mUSDC against the owner's floor of
+4,280.12, so the *only* thing that withheld the sale was corroboration.
+That is what a manipulated pool looks like, and the answer was no callback at all: `fires()`
 stayed at 0 before and 0 after the round trip, and the reactive contract emitted
 `VenueAnomaly` - the event names the venue whose quote was compared, with that quote and the execution
 venue's price - in the Lasna transaction that consumed the dislocation
-(0x8f365c57dd27e1c99fe58684b67c120bbf7728fe9309a3b6947e4d0a9a67db59). The rule stayed armed throughout and nothing was sold.
+(0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7). The rule stayed armed throughout and nothing was sold.
 `ops/verify_chain.py` also checks that the anomaly transaction contains no `ProtectionRequested`.
 
 ## 3. Confirm the mirror is real state, not a pass-through (20 s)
@@ -54,14 +61,15 @@ price of 0.00.
 ## 4. Read the code in the order the work happens (40 s)
 
 1. `src/reactive/PulseGuardReactive.sol` - `react()` dispatch, the reserve mirror (decimals, bounds,
-   watermark, invalidated quotes, bounded timestamps), the corroboration rule, the rule table with a rotating
-   cursor, the floor `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the
-   numbered attempts, the isolated scheduler call and the bounded `abandon`.
+   watermark, invalidated quotes, bounded timestamps, and no price at all without the venue's own publication
+   time), the corroboration quorum, the rule table with a rotating cursor, the floor
+   `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the numbered attempts, the
+   isolated scheduler call, and the `Abandoning` state that keeps a rule on the books until Base confirms it.
 2. `src/guard/PositionGuard.sol` - escrow, the two authentication modifiers, then the checks that make the
    paying chain the authority: rule version, attempt id, decision age *and* price age, the venue's own spot
    price, the user's slippage tolerance and absolute floor, atomic payout.
 3. `src/amm/PulsePool.sol` - the venue; every trade emits `Swap` carrying the post-trade reserves.
-4. `test/` - 132 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
+4. `test/` - 147 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
    their own events be the only channel between them (cancel, re-arm, a late callback, a dislocated venue).
 
 The user's absolute floor on this deployment was **4,280.12 mUSDC** for the whole position: below it the
@@ -70,26 +78,41 @@ guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., 
 ## 5. Reproduce it (optional)
 
 ```bash
-make verify                    # build + 132 tests + the whole loop, including the control
-python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain, no key needed
+./verify.sh                    # build + 147 tests + the whole loop on a local chain, including the control
+python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain
 ```
 
 A live dashboard that reads both chains over public RPC: https://check.amerb.com/pulseguard/dashboard/
 
-`make verify` needs only Foundry. The testnet path is in the README (it needs testnet tokens, which is the
-only reason it is not part of `make verify`).
+`./verify.sh` needs Foundry (for `forge` and `anvil`) and Python 3. `ops/verify_chain.py` needs **Python 3
+alone** - it talks to the two public RPCs with `urllib`, and the event topics it filters on are pinned
+constants in the file. Neither needs a wallet, a key or an account.
+
+**What the audit checks, and what it does not.** It checks the three pinned transactions: receipt status and
+gas, the origin `Swap` numbers, that the Lasna transaction embeds the origin hash and requested the exact
+payload, the eight decision arguments, the sender substitution, the `RuleProtected` fields (including the
+attempt id), the mUSDC transfer from the guard to the owner, the millisecond difference between the two Base
+block headers when the node publishes both, and the anomaly receipt with its counterfactual. Deployment-wide
+outcomes - every rule, every cancellation, every historical counter - are not re-derived by it; those are
+read from the guard's own event history, which is linked beside the outcome table in the README.
 
 ## What we are least sure about (stated, not hidden)
 
-* The 10% corroboration band and the venue fee are demo choices, not research results. Two venues agreeing is
-  much harder to fake than one, but it is not an oracle; the user's absolute floor is the backstop, and a
-  production version would add a time-weighted reference and more venues.
-* A genuine single-venue crash looks like a manipulation to this design, and the answer is to refuse to act.
-  That is deliberate, and it is why the absolute floor exists.
+* The 10% corroboration band and the venue fee are demo choices, not research results. Requiring at least one
+  independent fresh quote is much harder to fake than trusting one venue, but it is not an oracle; the user's
+  absolute floor is the backstop, and a production version would add a time-weighted reference and more venues.
+* A genuine single-venue crash looks like a manipulation to this design, and the answer is to refuse to act -
+  and a venue that stops publishing altogether is an absent vote, so it cannot carry a sale either. That is
+  deliberate, and it is why the absolute floor exists.
 * Latency is block distance on 200 ms blocks, measured from the node's own header stamps. The split between
   relay, Lasna execution and delivery is not observable from either chain and is not claimed.
 * The mirrored rule table is a shared resource (32 rules, guard capped at 28); a griefer can fill it with
   dust. Production would charge rent per slot.
 * The callback proxy is trusted to say who called, and that proxy is upgradeable and operated by Reactive
-  Network. The guard is built so a wrong payload can waste gas but cannot choose the venue, the price or the
-  floor.
+  Network. That trust is real and bounded, not eliminated: a compromised proxy cannot choose the venue or move
+  funds below the user's floors, but it *can* remove protection - by delivering an `abandon()` for a live rule,
+  or a refusal that keeps the rule armed while spending its attempts. Nothing on Base can prove by itself that
+  a payload was produced on Lasna; that proof is the proxy operator's, and it is stated here rather than
+  papered over.
+* A rule whose abandon request never reaches Base keeps its record on Lasna (marked unacknowledged) and its
+  escrow on Base; `cancelRule()` on Base is the release that does not depend on the callback channel.

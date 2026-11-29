@@ -242,30 +242,38 @@ def main():
         # --- arm the stop ------------------------------------------------------------------------
         send(weth, "approve(address,uint256)", guard, POSITION * 10**18)
         send(guard, "fund(uint256)", POSITION * 10**18)
-        rule_tx = send(guard, "registerRule(uint256,uint256,uint16)", POSITION * 10**18, STOP * 10**18, 150)
+        # The user's own absolute floor, exactly as the deployment arms it: 88% of what the venue pays now.
+        min_out_absolute = one(alpha, "quoteOut(address,uint256)", weth, POSITION * 10**18) * 88 // 100
+        rule_tx = send(guard, "registerRule(uint256,uint256,uint16,uint256)",
+                       POSITION * 10**18, STOP * 10**18, 150, min_out_absolute)
         fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256,uint16,uint256,uint256)"),
              int(DEPLOYER, 16),
-             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(150) + word(0)
-             + word(int(time.time())))
+             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(150)
+             + word(min_out_absolute) + word(int(time.time())))
         print(f"rule armed at {STOP:,} USDC/WETH      tx {rule_tx}")
         print(f"mirrored rules            {one(reactive, 'rulesLength()')}")
         print(f"live price                {one(reactive, 'currentTriggerPrice()') / 1e18:,.2f} USDC/WETH")
         print()
 
         # --- 0. control: a single manipulated venue must not fire ---------------------------------
-        # The execution venue itself is pushed 12% down, through the stop, while the second venue still
-        # quotes the market. That is exactly what a manipulated pool looks like, and the answer is: report
-        # it, do not sell into it.
+        # The execution venue itself is pushed just over 10% down, through the stop, while the second venue
+        # still quotes the market - and, deliberately, not so far that the guard's own floors would have
+        # refused the fill anyway. Otherwise "no callback" would prove nothing about corroboration.
         alpha_before = words(call(alpha, "getReserves()"))[:2]
         send(alpha, "swapExactIn(address,uint256,uint256,address,uint256)",
-             weth, 6 * 10**18, 0, TRADER, deadline, key=TRADER_KEY)
+             weth, 5_300 * 10**15, 0, TRADER, deadline, key=TRADER_KEY)
         alpha_after = words(call(alpha, "getReserves()"))[:2]
         _publish_swap(reactive, alpha, weth, alpha_before, alpha_after)
         alpha_price = _price(alpha, weth, usdc)
         beta_price = _price(beta, weth, usdc)
         deviation = abs(beta_price - alpha_price) / alpha_price * 100
-        print(f"control: ALPHA dumped 6 mWETH → {alpha_price:,.2f} vs BETA {beta_price:,.2f} "
+        would_pay = one(alpha, "quoteOut(address,uint256)", weth, POSITION * 10**18)
+        print(f"control: ALPHA dumped 5.3 mWETH → {alpha_price:,.2f} vs BETA {beta_price:,.2f} "
               f"({deviation:.1f}% apart, under the {STOP:,} stop)")
+        print(f"        the guard's own floors would have allowed the fill: the pool pays "
+              f"{would_pay / 1e6:,.2f} mUSDC against an absolute floor of {min_out_absolute / 1e6:,.2f}")
+        if would_pay < min_out_absolute:
+            raise SystemExit("control is not discriminating: the guard's floor alone would have refused")
         print(f"        rule still armed: fires={one(reactive, 'fires()')} "
               f"requests={one(SYSTEM, 'requestsLength()')} (both must be 0)")
         if one(reactive, "fires()") != 0 or one(SYSTEM, "requestsLength()") != 0:
@@ -317,8 +325,8 @@ def main():
 
         # the guard reports back; the reactive side settles the rule through the same loop. The event is
         # read from the receipt of the protection itself, not re-typed by this script.
-        protected_topic = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
-        protected_topic_hex = topic_hex("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
+        protected_topic = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)")
+        protected_topic_hex = topic_hex("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)")
         receipt = json.loads(sh("cast", "receipt", protect_tx, "--rpc-url", RPC, "--json"))
         logs = [entry for entry in receipt["logs"] if entry["topics"][0] == protected_topic_hex]
         if not logs:

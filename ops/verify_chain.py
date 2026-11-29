@@ -20,12 +20,15 @@ What it asserts, per leg:
                 `VenueAnomaly` for that venue, and that no `ProtectionRequested` was emitted on Lasna
                 between the control trade and its restore.
 
-No key, no library, no trust in the notes: urllib only, so it runs on a bare Python 3.
-Exit code 0 means every check agreed with the record; 1 means something did not, and says which.
+No key, no library, no trust in the notes: urllib only, and the topic hashes below are pinned constants
+(their signatures are written beside them), so it runs on a bare Python 3 with nothing else on PATH.
+Exit code 0 means every check in this script agreed with the record; 1 means something did not, and says
+which. What this script does *not* do is re-derive the whole deployment history: deployment-wide outcomes
+(every rule, every cancellation, every historical counter) need the guard's event history and the pinned
+counter reads, which `docs/JUDGE_GUIDE.md` links instead of pretending this file covers them.
 """
 import json
 import os
-import subprocess
 import sys
 import urllib.request
 
@@ -62,13 +65,31 @@ def check(label, got, want):
 
 
 def topic(signature):
-    out = subprocess.run(["cast", "keccak", signature], capture_output=True, text=True, check=True)
-    return out.stdout.strip()
+    """topic0 of an event, pinned here so the audit needs no `cast` (and therefore nothing on PATH).
+
+    Each constant is keccak256 of the signature written beside it; `make verify` rebuilds the contracts from
+    the same signatures, so a changed event shows up as a mismatch rather than a silently stale hash.
+    """
+    pinned = {
+        "Swap(address,address,uint256,uint256,uint256,uint256,uint256)":
+            "0xe7525d00e88ec2fe4949364ebcdf61f80247212b853f121457da56e0df239589",
+        "Transfer(address,address,uint256)":
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        "RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)":
+            "0x8b78d5636201473724448b054106e116f35709675540527dbcfd2a862abca78f",
+        "ProtectionRequested(address,uint256,uint256,address,uint256)":
+            "0x371c46b7e114ce8f5bb5ca4b4a0896ea8ee96ddd8ca109119072b1f716f3562c",
+        "VenueAnomaly(address,uint256,uint256)":
+            "0x3aea59cddaa8b4743ce2791d0dba1da642ed4db78fb4e9c95fafb04e22e7a906",
+        "protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)":
+            "0x486292d271ca648453186dff6eb0ff9b9551648978ad066d3cde7c6dbf91f38a",
+    }
+    return pinned[signature]
 
 
 SWAP = topic("Swap(address,address,uint256,uint256,uint256,uint256,uint256)")
 TRANSFER = topic("Transfer(address,address,uint256)")
-PROTECTED = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
+PROTECTED = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)")
 REQUESTED = topic("ProtectionRequested(address,uint256,uint256,address,uint256)")
 ANOMALY = topic("VenueAnomaly(address,uint256,uint256)")
 PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)")[2:10]
@@ -218,12 +239,18 @@ def main():
         print("  [MISMATCH] the guard emitted no RuleProtected")
         FAILURES.append("RuleProtected")
     else:
-        amount_in, amount_out, trigger_price, effective_min_out, nonce = words(protected[0]["data"])[:5]
+        data_words = words(protected[0]["data"])
+        amount_in, amount_out, trigger_price, effective_min_out, nonce = data_words[:5]
+        attempt_id_event = data_words[5] if len(data_words) > 5 else None
         check("RuleProtected user", "0x" + protected[0]["topics"][1][-40:].lower(), user)
         check("RuleProtected amountIn", amount_in, evidence["guard"]["amountIn"])
         check("RuleProtected amountOut", amount_out, evidence["guard"]["amountOut"])
         check("RuleProtected trigger price", trigger_price, evidence["guard"]["triggerPrice"])
         check("RuleProtected rule nonce", nonce, evidence["guard"]["nonce"])
+        if attempt_id_event is not None:
+            check("RuleProtected attemptId (the event carries it)", attempt_id_event, evidence["guard"]["attemptId"])
+            if asked:
+                check("RuleProtected attemptId equals the scheduled calldata's", attempt_id_event, asked["attemptId"])
         check("effective floor is at least the requested floor", effective_min_out >= evidence["guard"]["requestedMinOut"], True)
         check("the fill is at or above the effective floor", amount_out >= effective_min_out, True)
         received = 0
@@ -266,9 +293,34 @@ def main():
                 emitted = words(anomaly_logs[0]["data"])
                 check("  anomaly price", emitted[0], anomaly["price"])
                 check("  anomaly reference price", emitted[1], anomaly["referencePrice"])
+                # the anomaly must name the execution venue as the reference: that is the price a sale would
+                # have been judged at, and the record says so explicitly rather than leaving it to the reader
+                if anomaly.get("namedPool"):
+                    check("  anomaly names the venue the record says it does",
+                          "0x" + anomaly_logs[0]["topics"][1][-40:].lower(),
+                          anomaly["namedPool"].lower())
             check("  that Lasna transaction consumed this exact trade",
                   trade[2:].lower() in (rpc(LASNA_RPC, "eth_getTransactionByHash", [anomaly["tx"]])["input"] or "").lower(),
                   True)
+        # The counterfactual that makes this control a control: at the dislocated price the guard's own floors
+        # would have permitted a fill. Without it, "no callback" could just mean "the sale would have been
+        # refused anyway". Re-derived from the control trade's own Swap log.
+        amount_weth = run.get("amountWeth") or 0
+        floor = run.get("effectiveFloor") or 0
+        if amount_weth and floor:
+            swap_logs = logs_of(trade_receipt, SWAP)
+            if not swap_logs:
+                print("  [MISMATCH] the control trade emitted no Swap log")
+                FAILURES.append("control swap log")
+            else:
+                post = words(swap_logs[0]["data"])
+                usdc_reserve, weth_reserve = post[2], post[3]
+                fee = int(run.get("feeBps") or 30)
+                in_after_fee = amount_weth * (10_000 - fee)
+                out = (in_after_fee * usdc_reserve) // (weth_reserve * 10_000 + in_after_fee)
+                check("  the guard's own floors would have allowed a fill at this price", out >= floor, True)
+                if out < floor:
+                    print(f"  [info] the pool would have paid {out} against the user's floor {floor}")
         # no protection may have been requested while the venue was dislocated: the check is the Lasna block
         # that consumed the control trade, not a window that might have scrolled past it
         if anomaly.get("tx"):
@@ -292,7 +344,7 @@ def main():
         if len(code) <= 2:
             FAILURES.append(f"{name} code")
 
-    print("\n" + ("All checks match the record." if not FAILURES else
+    print("\n" + ("All checks in this script match the record." if not FAILURES else
                   "Some checks do not match the record: " + ", ".join(FAILURES)))
     return 0 if not FAILURES else 1
 

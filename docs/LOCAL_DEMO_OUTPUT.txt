@@ -1,4 +1,4 @@
-anvil on http://127.0.0.1:8699 · chain id 84532 (pretending to be Base Sepolia)
+anvil on http://127.0.0.1:40381 · chain id 84532 (pretending to be Base Sepolia)
 
 system contract    0x8888888888888888888888888888888888888888  (MockSystem etched, so onlySystem passes)
 callback proxy     0x476F44b11F5C942c58f4c8E3d0300E5710743585
@@ -8,21 +8,26 @@ PositionGuard      0x0165878A594ca255338adfa4d48449f69242Eb8F
 ALPHA pool         0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
 BETA pool          0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9
 
-rule armed at 2,400 USDC/WETH      tx 0x009f3284a682874a5bdd3b800c83d59f344473716b870cb4565778ddc1bd13d2
+rule armed at 2,400 USDC/WETH      tx 0xfa8022bfa639e67a62bb505804fe6205e4f0b5733254cfbd384655cccf821662
 mirrored rules            1
 live price                2,500.00 USDC/WETH
 
-origin swap        tx 0x91c08ed9af6b61764a3f5ace39e538853b9eb06f785db123ebb93147e8c910b2  (3 mWETH into ALPHA)
-                   ALPHA 200,000.00 / 80.00 → 192,791.99 / 83.00
-react()            tx 0xe26fa1dbcc83b1c35514bf88e6e0288579e2ad5264b472ef4f0de5913d036568
-live price         2,322.80 USDC/WETH
+control: ALPHA dumped 5.3 mWETH → 2,199.39 vs BETA 2,500.00 (13.7% apart, under the 2,400 stop)
+        the guard's own floors would have allowed the fill: the pool pays 4,285.41 mUSDC against an absolute floor of 4,280.12
+        rule still armed: fires=0 requests=0 (both must be 0)
+        ALPHA bought back to 2,499.53 so the trigger starts from two healthy venues
+origin swap        tx 0xe2462c4cd6e0ccde6422caee3d40480896b553011aabff61454791ff294bad1f  (3 mWETH into ALPHA)
+                   ALPHA 200,018.64 / 80.02 → 192,811.90 / 83.02
+react()            tx 0x0993f6cfb7a726a42f5341b89dcf1a17a29df851574e19afac29752045beb6da
+live price         2,322.41 USDC/WETH
 protections fired  1
 callback request   → protect(0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266)
-                   minOut 4,477.76 mUSDC · trigger 2,322.80 USDC/WETH
-protect()          tx 0x2f7eedb9da6bf05ce750ed26d02c2372d5e5c497d8ea4c8f442d77914a47f755
+                   minOut 4,477.05 mUSDC · trigger 2,322.41 USDC/WETH
+protect()          tx 0xa05e6adc2fb5332f5b58a65e270f955345d81642435925e189cf60bdbf2d467d
 
-mUSDC to the owner   +4,522.99
-escrow left          0.00 mWETH · rule active=False · executed=True
+mUSDC to the owner   +4,522.27
+escrow left          0.00 mWETH · rule active=False · executed=True · refused attempts=0
+event               RuleProtected(amountIn 2.00, amountOut 4,522.27, minOut 4,477.05, nonce 1) from the receipt
 WETH held by guard   0.00
 mirrored rules left  0  (0 = the settled rule freed its slot)
 

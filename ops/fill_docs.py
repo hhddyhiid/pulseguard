@@ -94,9 +94,9 @@ def judge_guide(dep, ev):
     return f"""# A judge's two-minute path through PulseGuard
 
 Everything here is on public testnets and needs no wallet, no key, no setup. Every number in this file is
-generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`, and all of it is re-checkable
-with `python3 ops/verify_chain.py`, which re-derives the same numbers from the pinned receipts and exits
-non-zero if any of them disagrees.
+generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`. The three transactions below are
+re-checked field by field by `python3 ops/verify_chain.py`, which exits non-zero if any of the checks in that
+script disagrees with the record; what that script covers - and what it does not - is listed at the end.
 
 ## 1. Look at the loop that ran (30 s)
 
@@ -112,15 +112,22 @@ The individual hops are not observable from the two ledgers and are not claimed.
 
 The guard's own event in the callback transaction is the record: `amountIn` {(guard.get('amountIn') or 0) / 1e18:,.2f} mWETH,
 `amountOut` {(guard.get('amountOut') or 0) / 1e6:,.2f} mUSDC, `minOut` {(guard.get('effectiveMinOut') or 0) / 1e6:,.2f} mUSDC,
-`triggerPrice` {(guard.get('triggerPrice') or 0) / 1e18:,.2f}, `nonce` {guard.get('nonce', '—')}, `attemptId` {guard.get('attemptId', '—')}.
-The delivered `protect(...)` payload is identical to the one Lasna asked for, field by field, with the proxy
-filling in the sender.
+`triggerPrice` {(guard.get('triggerPrice') or 0) / 1e18:,.2f}, `nonce` {guard.get('nonce', '—')}, `attemptId` {guard.get('attemptId', '—')}
+(the event carries the attempt id, and so does the calldata that produced it).
+
+Of the eight `protect(...)` arguments, seven are byte-identical to the payload Lasna asked for. The eighth,
+`sender`, is the zero word in the request: the callback proxy replaces it with the reactive contract's own
+address, and the guard checks that address before doing anything. That is the one field the two chains do not
+agree on, and it is stated here rather than glossed as "identical, field by field".
 
 ## 2. Check that it is selective, not "anything fires" (20 s)
 
 The control run pushed the *execution* venue - the pool the position would be sold into - to
-{(control.get('alphaPrice') or 0) / 1e18:,.2f}, {(control.get('deviationBps') or 0) / 100:.1f}% away from the second venue and **below** the
-{stop:,.0f} stop. That is what a manipulated pool looks like, and the answer was no callback at all: `fires()`
+{(control.get('alphaPrice') or 0) / 1e18:,.2f}, {(control.get('deviationBps') or 0) / 100:.1f}% of its own price away from the second venue and
+**below** the {stop:,.0f} stop. It was deliberately not pushed so far that the guard would have refused anyway:
+at that price the pool would have paid {(control.get('wouldPay') or 0) / 1e6:,.2f} mUSDC against the owner's floor of
+{(control.get('effectiveFloor') or 0) / 1e6:,.2f}, so the *only* thing that withheld the sale was corroboration.
+That is what a manipulated pool looks like, and the answer was no callback at all: `fires()`
 stayed at {control.get('firesBefore', 0)} before and {control.get('firesFinal', 0)} after the round trip, and the reactive contract emitted
 `VenueAnomaly` - the event names the venue whose quote was compared, with that quote and the execution
 venue's price - in the Lasna transaction that consumed the dislocation
@@ -147,9 +154,10 @@ price of 0.00.
 ## 4. Read the code in the order the work happens (40 s)
 
 1. `src/reactive/PulseGuardReactive.sol` - `react()` dispatch, the reserve mirror (decimals, bounds,
-   watermark, invalidated quotes, bounded timestamps), the corroboration rule, the rule table with a rotating
-   cursor, the floor `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the
-   numbered attempts, the isolated scheduler call and the bounded `abandon`.
+   watermark, invalidated quotes, bounded timestamps, and no price at all without the venue's own publication
+   time), the corroboration quorum, the rule table with a rotating cursor, the floor
+   `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the numbered attempts, the
+   isolated scheduler call, and the `Abandoning` state that keeps a rule on the books until Base confirms it.
 2. `src/guard/PositionGuard.sol` - escrow, the two authentication modifiers, then the checks that make the
    paying chain the authority: rule version, attempt id, decision age *and* price age, the venue's own spot
    price, the user's slippage tolerance and absolute floor, atomic payout.
@@ -163,29 +171,44 @@ guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., 
 ## 5. Reproduce it (optional)
 
 ```bash
-make verify                    # build + {test_count()} tests + the whole loop, including the control
-python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain, no key needed
+./verify.sh                    # build + {test_count()} tests + the whole loop on a local chain, including the control
+python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain
 ```
 
 A live dashboard that reads both chains over public RPC: https://check.amerb.com/pulseguard/dashboard/
 
-`make verify` needs only Foundry. The testnet path is in the README (it needs testnet tokens, which is the
-only reason it is not part of `make verify`).
+`./verify.sh` needs Foundry (for `forge` and `anvil`) and Python 3. `ops/verify_chain.py` needs **Python 3
+alone** - it talks to the two public RPCs with `urllib`, and the event topics it filters on are pinned
+constants in the file. Neither needs a wallet, a key or an account.
+
+**What the audit checks, and what it does not.** It checks the three pinned transactions: receipt status and
+gas, the origin `Swap` numbers, that the Lasna transaction embeds the origin hash and requested the exact
+payload, the eight decision arguments, the sender substitution, the `RuleProtected` fields (including the
+attempt id), the mUSDC transfer from the guard to the owner, the millisecond difference between the two Base
+block headers when the node publishes both, and the anomaly receipt with its counterfactual. Deployment-wide
+outcomes - every rule, every cancellation, every historical counter - are not re-derived by it; those are
+read from the guard's own event history, which is linked beside the outcome table in the README.
 
 ## What we are least sure about (stated, not hidden)
 
-* The 10% corroboration band and the venue fee are demo choices, not research results. Two venues agreeing is
-  much harder to fake than one, but it is not an oracle; the user's absolute floor is the backstop, and a
-  production version would add a time-weighted reference and more venues.
-* A genuine single-venue crash looks like a manipulation to this design, and the answer is to refuse to act.
-  That is deliberate, and it is why the absolute floor exists.
+* The 10% corroboration band and the venue fee are demo choices, not research results. Requiring at least one
+  independent fresh quote is much harder to fake than trusting one venue, but it is not an oracle; the user's
+  absolute floor is the backstop, and a production version would add a time-weighted reference and more venues.
+* A genuine single-venue crash looks like a manipulation to this design, and the answer is to refuse to act -
+  and a venue that stops publishing altogether is an absent vote, so it cannot carry a sale either. That is
+  deliberate, and it is why the absolute floor exists.
 * Latency is block distance on 200 ms blocks, measured from the node's own header stamps. The split between
   relay, Lasna execution and delivery is not observable from either chain and is not claimed.
 * The mirrored rule table is a shared resource (32 rules, guard capped at 28); a griefer can fill it with
   dust. Production would charge rent per slot.
 * The callback proxy is trusted to say who called, and that proxy is upgradeable and operated by Reactive
-  Network. The guard is built so a wrong payload can waste gas but cannot choose the venue, the price or the
-  floor.
+  Network. That trust is real and bounded, not eliminated: a compromised proxy cannot choose the venue or move
+  funds below the user's floors, but it *can* remove protection - by delivering an `abandon()` for a live rule,
+  or a refusal that keeps the rule armed while spending its attempts. Nothing on Base can prove by itself that
+  a payload was produced on Lasna; that proof is the proxy operator's, and it is stated here rather than
+  papered over.
+* A rule whose abandon request never reaches Base keeps its record on Lasna (marked unacknowledged) and its
+  escrow on Base; `cancelRule()` on Base is the release that does not depend on the callback channel.
 """
 
 
@@ -215,8 +238,8 @@ agree before a stop can fire, computes the exact minOut floor and calls a guard 
 the user's own floors on Base Sepolia before it sells. Recorded loop: {again}. Control: one venue pushed
 {(control.get('deviationBps') or 0) / 100:.1f}% through the stop while the other still quotes the market - no callback, no sale.
 
-**Tags**
-Reactive Network · DeFi · Base · Cross-chain · Solidity
+**Tags (as set on the Build page)**
+Crypto / Web3 · DeFi · Base · Reactive
 
 **GitHub**
 https://github.com/hhddyhiid/pulseguard
@@ -258,20 +281,32 @@ execution, delivery - cannot be separated from either ledger, so they are not qu
 
 **Was this your first time building with Reactive? Your first smart contract?**
 
-First Reactive project. The reactive contract is not a relay: it mirrors reserves and rules, corroborates
-prices across venues, numbers every attempt, runs a per-rule state machine with a bounded attempt budget, and
-refuses payloads it cannot use.
+This was my first Reactive project, and it is also the first set of contracts I have deployed. The reactive
+contract is not a relay: it mirrors reserves and rules, requires a second venue to corroborate a price,
+numbers every attempt, runs a per-rule state machine with a bounded attempt budget, and refuses payloads it
+cannot use.
 
 **What was the hardest part of building with Reactive?**
 
-Making the two chains agree, and keeping them agreeing under hostile input. Seven concrete failures were found
-by running adversarial reviews against the deployed code, and each is now a test: a terminal event for a newer
-rule version that the mirror discarded (so a dead rule could keep a slot and a late registration could revive
-it); an attempt budget that a duplicated delivery could spend in one go; a retry path that depended on a fresh
-log, so an unpriceable rule could hold a position's escrow for ever; a retry that stamped a new time on an old
-quote; one rule's scheduling failure unwinding every other rule in the same reaction; a one-shot configuration
-order that could permanently bind a venue on the wrong chain; and a trigger that obeyed a single venue's
-dislocated price. Every fix is paired with the test that would have caught it - see `TEST_REPORT.md`.
+Making the two chains agree, and keeping them agreeing under hostile input. Four failures that only careful
+adversarial reading found, each now a test:
+
+1. the trigger obeyed the execution venue alone whenever the second venue's quote had gone stale - the title of
+   the project was not what the code did (fixed by requiring a fresh corroborating quote, and treating a quiet
+   venue as an absent vote rather than consent);
+2. the mirror deleted its own record of a rule the moment it *asked* Base to abandon it, so a lost request left
+   Base holding the escrow while Lasna had forgotten the rule (fixed with an `Abandoning` state that waits for
+   Base's own end-of-rule event, and bounded retries);
+3. re-announcing a rule version reset its cooldown and could issue a second numbered request while the first
+   was in flight, and a replacement version inherited the old attempt budget (fixed: same-version
+   re-announcement is a no-op, a newer version starts at zero);
+4. `syncRule()` let any address with no position make the shared reactive chain pay to process guard events
+   (fixed: nothing is emitted for an address that never registered, and at most one re-announcement a minute).
+
+Earlier rounds fixed a terminal event for a newer rule version being discarded, a duplicated delivery spending
+the whole attempt budget, a retry path that an unpriceable rule could hold escrow behind for ever, a retry that
+stamped a new time on an old quote, and one rule's scheduling failure unwinding every other rule in the same
+reaction. Every fix is paired with the test that would have caught it - see `TEST_REPORT.md`.
 
 **How did you hear about the buildathon?**
 

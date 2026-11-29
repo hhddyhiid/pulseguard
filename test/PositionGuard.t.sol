@@ -39,6 +39,7 @@ contract PositionGuardTest is Test {
         uint256 triggerPrice,
         uint256 minOut,
         uint256 nonce,
+        uint256 attemptId,
         uint256 timestamp
     );
     event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 nonce, uint256 timestamp);
@@ -53,6 +54,7 @@ contract PositionGuardTest is Test {
     event RuleAttemptDiscarded(
         address indexed user, string reason, uint256 nonce, uint256 attemptId, uint256 timestamp
     );
+    event RuleCallbackIgnored(address indexed user, string reason, uint256 nonce, uint256 timestamp);
 
     function setUp() public {
         vm.deal(address(this), 10 ether);
@@ -310,7 +312,7 @@ contract PositionGuardTest is Test {
         uint256 minOut = (expected * 9950) / 10_000; // tighter than the user's 150 bps
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleProtected(alice, 2e18, expected, 2_323e18, minOut, 1, block.timestamp);
+        emit RuleProtected(alice, 2e18, expected, 2_323e18, minOut, 1, 1, block.timestamp);
 
         _protect(alice, minOut, 2_323e18, 1, 1);
 
@@ -335,7 +337,7 @@ contract PositionGuardTest is Test {
         assertEq(nonceNow, 2);
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleFailed(alice, 0, "STALE_RULE", 1, block.timestamp);
+        emit RuleCallbackIgnored(alice, "STALE_RULE", 1, block.timestamp);
         _protect(alice, 0, 2_300e18, 1, 1); // the stale authorisation
 
         assertEq(guard.balance(alice), 2e18); // nothing sold
@@ -352,12 +354,13 @@ contract PositionGuardTest is Test {
         assertEq(guard.balance(alice), 0);
     }
 
-    function test_protect_emitsRuleFailedWhenNoActiveRule() public {
+    function test_protect_emitsRuleCallbackIgnoredWhenNoActiveRule() public {
         vm.prank(alice);
         guard.fund(2e18);
 
+        // deliberately not terminal: the mirror must not read an ignored callback as the end of a rule
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleFailed(alice, 0, "NO_ACTIVE_RULE", 1, block.timestamp);
+        emit RuleCallbackIgnored(alice, "NO_ACTIVE_RULE", 1, block.timestamp);
         _protect(alice, 0, 2_300e18, 1, 1);
 
         assertEq(guard.balance(alice), 2e18);
@@ -531,7 +534,7 @@ contract PositionGuardTest is Test {
         assertEq(userFloor, (expected * (10_000 - SLIP)) / 10_000);
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleProtected(alice, 2e18, expected, 2_323e18, userFloor, 1, block.timestamp);
+        emit RuleProtected(alice, 2e18, expected, 2_323e18, userFloor, 1, 1, block.timestamp);
         _protect(alice, 0, 2_323e18, 1, 1);
 
         assertEq(usdc.balanceOf(alice), expected);
@@ -646,7 +649,7 @@ contract PositionGuardTest is Test {
         vm.stopPrank();
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleFailed(alice, 0, "STALE_RULE", 1, block.timestamp);
+        emit RuleCallbackIgnored(alice, "STALE_RULE", 1, block.timestamp);
         vm.prank(proxy);
         guard.abandon(reactive, alice, 1);
 
@@ -664,6 +667,109 @@ contract PositionGuardTest is Test {
         vm.expectRevert();
         guard.abandon(bob, alice, 1);
         assertTrue(guard.ruleOf(alice).active);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // syncRule is a repair tool, not a way to make the reactive chain pay for logs
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev An address that never registered a rule cannot make the guard emit a subscribed event: the call
+    /// reverts and nothing is logged, so a stranger cannot burn the shared REACT balance with it.
+    function test_syncRule_emitsNothingForAnAddressWithNoRule() public {
+        vm.prank(bob);
+        vm.expectRevert(PositionGuard.NothingToSync.selector);
+        guard.syncRule();
+
+        // and it stays that way after a failed attempt
+        vm.prank(bob);
+        vm.expectRevert(PositionGuard.NothingToSync.selector);
+        guard.syncRule();
+    }
+
+    function test_syncRule_isRateLimitedPerAddress() public {
+        _armAlice();
+
+        vm.prank(alice);
+        guard.syncRule();
+        assertEq(guard.lastSyncAt(alice), block.timestamp);
+
+        vm.warp(block.timestamp + 10);
+        vm.prank(alice);
+        vm.expectRevert(PositionGuard.SyncTooSoon.selector);
+        guard.syncRule();
+
+        vm.warp(block.timestamp + guard.SYNC_COOLDOWN());
+        vm.prank(alice);
+        guard.syncRule(); // allowed again once the cooldown has passed
+    }
+
+    /// @dev Once the escrow is gone, the guard has nothing left to tell the mirror: a withdrawn account can no
+    /// longer make the reactive chain pay to process its events.
+    function test_syncRule_emitsNothingAfterThePositionIsWithdrawn() public {
+        _armAlice();
+        vm.startPrank(alice);
+        guard.cancelRule();
+        guard.withdraw(2e18);
+        vm.stopPrank();
+        assertEq(guard.balance(alice), 0);
+
+        vm.prank(alice);
+        vm.expectRevert(PositionGuard.NothingToSync.selector);
+        guard.syncRule();
+    }
+
+    /// @dev A cancelled rule can still be re-announced (that is how a mirror that missed the cancellation
+    /// repairs itself), but only once per cooldown.
+    function test_syncRule_stillReportsACancellationOnce() public {
+        _armAlice();
+        vm.prank(alice);
+        guard.cancelRule();
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleCancelled(alice, 2e18, 1, block.timestamp);
+        vm.prank(alice);
+        guard.syncRule();
+
+        vm.prank(alice);
+        vm.expectRevert(PositionGuard.SyncTooSoon.selector);
+        guard.syncRule();
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // The callback validates before it records
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev A decision number the mirror cannot have issued is discarded without touching the rule.
+    function test_attemptIdOutOfRangeIsDiscarded() public {
+        _armAlice();
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptDiscarded(alice, "ATTEMPT_ID_OUT_OF_RANGE", 1, 6, block.timestamp);
+        _protect(alice, 0, 2_300e18, 1, 6);
+
+        PositionGuard.Rule memory rule = guard.ruleOf(alice);
+        assertEq(rule.lastAttempt, 0);
+        assertEq(rule.attempts, 0);
+        assertTrue(rule.active);
+    }
+
+    /// @dev A payload that is already too old is discarded *before* its attempt number is recorded, so the
+    /// fresh decision that follows can still use that number instead of looking like a duplicate.
+    function test_stalePayloadDoesNotConsumeTheAttemptNumber() public {
+        vm.warp(10_000); // room on the clock to build a decision that is already expired
+        _armAlice();
+        _crash();
+
+        uint64 ttl = guard.CALLBACK_TTL();
+        uint256 decidedAt = block.timestamp - ttl - 1;
+        vm.prank(proxy);
+        guard.protect(reactive, alice, 0, 2_300e18, 1, 1, block.timestamp, decidedAt);
+        assertEq(guard.ruleOf(alice).lastAttempt, 0);
+
+        // attempt 1 is still usable by a fresh decision
+        uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
+        _protect(alice, minOut, 2_300e18, 1, 1);
+        assertGt(usdc.balanceOf(alice), 0);
     }
 
     // -------------------------------------------------------------------------------------------

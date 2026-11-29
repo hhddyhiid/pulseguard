@@ -45,6 +45,8 @@ contract MockSystem {
     uint256 public unsubscribeCalls;
     /// @notice Test-only: the scheduler refuses every callback naming this user (see setRevertFor).
     mapping(address => bool) public schedulerRefuses;
+    /// @notice Test-only: the scheduler refuses abandonment requests for this user.
+    mapping(address => bool) public abandonRefuses;
 
     function subscribe(
         uint256 chainId_,
@@ -98,6 +100,12 @@ contract MockSystem {
         schedulerRefuses[user_] = refuse_;
     }
 
+    /// @notice Test-only: make the scheduler refuse abandon requests, so the acknowledgement path can be
+    /// exercised without delivering anything.
+    function setAbandonRevertFor(address user_, bool refuse_) external {
+        abandonRefuses[user_] = refuse_;
+    }
+
     function requestCallbackV_1_0(ISystemContract.CallbackConfiguration_V_1_0 memory config_) external {
         bytes memory payload = config_.payload;
 
@@ -133,6 +141,7 @@ contract MockSystem {
                 args[i] = payload[i + 4];
             }
             (, address user_, uint256 nonce_) = abi.decode(args, (address, address, uint256));
+            if (abandonRefuses[user_]) revert("scheduler refused");
             // An abandonment is recorded separately: `requests` is the ledger of *protection* callbacks.
             lastAbandonUser = user_;
             lastAbandonNonce = nonce_;

@@ -207,6 +207,10 @@ def deadline(seconds=1800):
     return int(time.time()) + seconds
 
 
+def short_addr(address):
+    return address[:6] + "…" + address[-4:] if address else "—"
+
+
 # ---------------------------------------------------------------------------------------------
 # commands
 # ---------------------------------------------------------------------------------------------
@@ -368,6 +372,7 @@ def cmd_rule():
             position, stop_price, slippage_bps, min_out_absolute
         )
         state["rule"] = tx
+        state["rule_amount_weth"] = position
         state["rule_stop_price"] = stop_price
         state["rule_slippage_bps"] = slippage_bps
         state["rule_min_out_absolute"] = min_out_absolute
@@ -437,7 +442,9 @@ def wait_mirror(state, timeout=240):
         exec_mirrored = False
         for i in range(venues):
             w = words(cast_call("lasna", state["reactive"], "venueAt(uint256)", i, json_out=True))
-            if len(w) >= 7 and w[6] > 0:
+            # Venue { chainId, pool, feeBps, usdcScale, usdcIsToken0, registered, usdcReserve, wethReserve,
+            #         updatedAt, originTs, lastBlock, lastIndex }
+            if len(w) >= 10 and w[6] > 0 and w[9] > 0:
                 mirrored += 1
                 prices.append(w[6])
                 if len(w) >= 2 and ("%x" % w[1])[-40:] == exec_pool.lstrip("0"):
@@ -449,9 +456,11 @@ def wait_mirror(state, timeout=240):
             if len(w) >= 7:
                 status = w[5]  # Rule { user, amountWeth, stopPrice, nonce, slippage, status, pendingUntil }
         print(f"  mirror: venues={venues} with reserve={mirrored} rules={rules} status={status}")
-        # Only the execution venue has to be mirrored for a decision to be well-founded; the
-        # comparison venues are admitted by their own logs as they arrive.
-        if exec_mirrored and rules >= 1 and status == 1:
+        # Every registered venue must have a *priced* quote (reserves and the venue's own publication time):
+        # after this release a venue with no timestamp is mirrored but not priced, and a sale needs at least one
+        # fresh comparison venue to corroborate it. Waiting for the execution venue alone would let the trigger
+        # run against a stale comparison and produce no callback at all.
+        if exec_mirrored and mirrored >= venues and rules >= 1 and status == 1:
             print("  mirror warm: reserves and armed rule are visible on Lasna")
             return True
         time.sleep(6)
@@ -491,9 +500,19 @@ def cmd_trigger():
         )
     if not wait_mirror(state):
         raise SystemExit("refusing to fire: the reactive mirror is not warm (fund the contract, then retry)")
-    # Both venues trade down, because a stop fires on a corroborated price. BETA goes first: at that moment
-    # the execution venue is still above the stop and the two are 7% apart, which is inside the band, so
-    # nothing fires. Then ALPHA's own quote crosses the stop and the loop runs.
+    # The trigger needs *both* venues fresh: a sale is only corroborated by a quote that is inside its own
+    # freshness window, and BETA was last touched when the liquidity was seeded. A dust trade refreshes it
+    # without moving the market, so the run measures the crossing rather than the age of a mirror.
+    refresh = int(float(os.environ.get("TRIGGER_REFRESH_BETA_WETH", "0.02")) * E18)
+    if refresh > 0:
+        tx = cast_send("base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+                       state["base_weth"], refresh, 0, ADDRESS, deadline())
+        print(f"BETA refreshed: {tx} ({refresh / E18:.3f} mWETH)")
+        if not wait_mirror(state):
+            raise SystemExit("refusing to fire: the refreshed BETA quote is not on Lasna yet")
+
+    # One venue trades down; the other stays at the market. The execution venue's quote crosses the stop and
+    # the two endpoints stay inside the 10% band, which is what a real crossing looks like.
     beta_in = int(float(os.environ.get("TRIGGER_WETH_BETA", "0")) * E18)
     if beta_in > 0:
         beta_tx = cast_send("base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
@@ -552,6 +571,7 @@ def cmd_control():
     fires_before = dec(cast_call("lasna", state["reactive"], "fires()"))
     alpha_before = _pool_price(state, "alpha_pool")
     beta_before = _pool_price(state, "beta_pool")
+    position = int(state.get("rule_amount_weth") or int(float(os.environ.get("RULE_WETH", "2")) * E18))
 
     existing = os.environ.get("CONTROL_TX")
     if existing:
@@ -560,7 +580,7 @@ def cmd_control():
     else:
         tx = cast_send(
             "base", state["alpha_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
-            state["base_weth"], int(float(os.environ.get("CONTROL_WETH", "6")) * E18), 0, ADDRESS, deadline(),
+            state["base_weth"], int(float(os.environ.get("CONTROL_WETH", "5.3")) * E18), 0, ADDRESS, deadline(),
         )
         state.setdefault("controls", []).append({"step": "alpha dislocation", "tx": tx})
         save_state(state)
@@ -568,25 +588,47 @@ def cmd_control():
 
     alpha_after = _pool_price(state, "alpha_pool")
     fires_after = dec(cast_call("lasna", state["reactive"], "fires()"))
-    deviation_bps = abs(beta_before - alpha_after) * 10_000 // beta_before if beta_before else 0
+    deviation_bps = abs(beta_before - alpha_after) * 10_000 // alpha_after if alpha_after else 0
+
+    # What the guard would have paid at this price, and what its own floors demand. This is what makes the
+    # control a control: at this price the venue is under the stop *and* still above the user's floors, so the
+    # only reason no sale happened is the corroboration rule, not a floor the guard would have enforced anyway.
+    would_pay = dec(cast_call("base", state["alpha_pool"], "quoteOut(address,uint256)", state["base_weth"], position))
+    bps = int(state.get("rule_slippage_bps") or 150)
+    absolute = int(state.get("rule_min_out_absolute") or 0)
+    effective_floor = max(would_pay * (10_000 - bps) // 10_000, absolute)
 
     print(f"ALPHA dislocation: {tx}")
     print(f"  ALPHA {alpha_before / E18:,.2f} -> {alpha_after / E18:,.2f}   BETA {beta_before / E18:,.2f}   "
           f"stop {stop_price / E18:,.0f}")
-    print(f"  deviation {deviation_bps / 100:.2f}%  below stop: {alpha_after < stop_price}")
+    print(f"  deviation {deviation_bps / 100:.2f}% (of ALPHA)  below stop: {alpha_after < stop_price}")
+    print(f"  the guard's own floors would have filled: pool pays {would_pay / 1e6:,.2f} mUSDC "
+          f"vs floor {effective_floor / 1e6:,.2f}")
     print(f"  fires before={fires_before} after={fires_after} (must be equal)")
     if not (deviation_bps > 1_000 and alpha_after < stop_price):
         raise SystemExit("control is not discriminating: the venue is not both out of band and under the stop")
+    if would_pay < effective_floor:
+        raise SystemExit(
+            "control is not discriminating: the price is so low that the guard's own floors would have "
+            "refused the fill, so 'no callback' would not isolate the corroboration rule"
+        )
     if fires_after != fires_before:
         raise SystemExit("the control run fired: the corroboration check is not holding")
 
     control = {
         "step": "alpha dislocation",
         "tx": tx,
+        "pool": state["alpha_pool"],
+        "amountWeth": position,
+        "feeBps": 30,
+        "wouldPay": would_pay,
+        "effectiveFloor": effective_floor,
         "alphaPrice": alpha_after,
         "betaPrice": beta_before,
         "stopPrice": stop_price,
         "deviationBps": deviation_bps,
+        "deviationDenominator": "ALPHA (the execution venue), as the contract measures it",
+        "guardWouldFill": would_pay >= effective_floor,
         "firesBefore": fires_before,
         "firesAfter": fires_after,
         "resolved": "no callback",
@@ -616,8 +658,8 @@ def cmd_control():
             break
     if anomaly is None:
         raise SystemExit("control failed: no VenueAnomaly on Lasna was produced by this control trade")
-    print(f"  VenueAnomaly on Lasna: {anomaly['tx']} (ALPHA {anomaly['price'] / E18:,.2f} vs BETA "
-          f"{anomaly['referencePrice'] / E18:,.2f})")
+    print(f"  VenueAnomaly on Lasna: {anomaly['tx']} ({short_addr(anomaly['namedPool'])} quotes "
+          f"{anomaly['price'] / E18:,.2f}, ALPHA is the reference at {anomaly['referencePrice'] / E18:,.2f})")
 
     _restore_pool(state, "alpha_pool", "beta_pool")
     alpha_restored = _pool_price(state, "alpha_pool")
@@ -693,7 +735,11 @@ def cmd_status():
         print("venues        ", dec(cast_call("lasna", state["reactive"], "venuesLength()")))
         print("rules         ", dec(cast_call("lasna", state["reactive"], "rulesLength()")))
         print("fires         ", dec(cast_call("lasna", state["reactive"], "fires()")))
-        print("trigger price ", f"{dec(cast_call('lasna', state['reactive'], 'currentTriggerPrice()')) / 1e18:,.2f} USDC/WETH")
+        print("trigger price ", f"{dec(cast_call('lasna', state['reactive'], 'currentTriggerPrice()')) / 1e18:,.2f} USDC/WETH (raw ALPHA quote)")
+        w = words(cast_call("lasna", state["reactive"], "corroborationStatus()", json_out=True))
+        if len(w) >= 5:
+            print("corroboration ", f"ALPHA {w[0] / 1e18:,.2f} · fresh other venues {w[1]} · agreeing {w[2]} · "
+                                    f"disagreeing {w[3]} · corroborated {bool(w[4])}")
         print("exec pool     ", cast_call("lasna", state["reactive"], "execPool()"))
         print("guard         ", cast_call("lasna", state["reactive"], "guard()"))
     if state.get("alpha_pool"):

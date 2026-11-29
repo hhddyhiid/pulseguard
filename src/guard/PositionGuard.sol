@@ -66,6 +66,8 @@ contract PositionGuard is AbstractCallback {
     error InvalidStopPrice();
     error InvalidSlippage();
     error UnpriceablePosition();
+    error NothingToSync();
+    error SyncTooSoon();
 
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event PoolSet(address indexed pool, uint256 timestamp);
@@ -92,6 +94,7 @@ contract PositionGuard is AbstractCallback {
         uint256 triggerPrice,
         uint256 minOut,
         uint256 nonce,
+        uint256 attemptId,
         uint256 timestamp
     );
     event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 nonce, uint256 timestamp);
@@ -112,6 +115,10 @@ contract PositionGuard is AbstractCallback {
     event RuleAttemptDiscarded(
         address indexed user, string reason, uint256 nonce, uint256 attemptId, uint256 timestamp
     );
+    /// @dev A callback named a rule this guard no longer has active, or a version the user has replaced. It is
+    /// deliberately *not* a terminal event: the mirror must not read "I ignored your callback" as "the rule
+    /// ended", or a stale payload could tombstone a rule the user armed afterwards.
+    event RuleCallbackIgnored(address indexed user, string reason, uint256 nonce, uint256 timestamp);
 
     uint256 internal constant BPS = 10_000;
     /// @dev A callback computed from a mirrored price is only actionable for this long *after the trigger
@@ -138,6 +145,11 @@ contract PositionGuard is AbstractCallback {
     /// @dev Deliberately below the reactive mirror's 32-rule table: the guard that holds the money must be
     /// the one that fills first, otherwise a user is told "protected" while the mirror has no slot for it.
     uint256 public constant MAX_ACTIVE_RULES = 28;
+    /// @dev How often an account may re-announce its rule state. `syncRule()` is how a user repairs a mirror
+    /// that missed an event; it is not a way for a stranger with no position to make the shared reactive
+    /// chain pay for logs. An address that never registered a rule gets no event at all, and an address that
+    /// did can re-announce at most once a minute.
+    uint64 public constant SYNC_COOLDOWN = 60;
 
     /// @notice WETH side of a position (18 decimals on the demo venue).
     ITestAsset public immutable weth;
@@ -159,6 +171,8 @@ contract PositionGuard is AbstractCallback {
     mapping(address => uint256) public balance;
     /// @notice One protection rule per user: simple to reason about and to mirror on the reactive side.
     mapping(address => Rule) public rules;
+    /// @notice Last time an account announced its rule state (`syncRule()`), for the per-address cooldown.
+    mapping(address => uint64) public lastSyncAt;
 
     uint256 private _lock = 1;
 
@@ -325,8 +339,21 @@ contract PositionGuard is AbstractCallback {
 
     /// @notice Re-announces the live rule so the mirror can pick it up again (after a pause, or if the
     /// original registration was never consumed). Emits the same event the mirror subscribes to.
+    /// @dev Bounded on purpose: an account that never had a rule emits nothing (reverting costs the caller
+    /// gas and creates no subscribed log for the reactive chain to pay for), and an account with history can
+    /// re-announce at most once per `SYNC_COOLDOWN`. Without this, any address could repeatedly make Lasna
+    /// process a guard event and spend the shared REACT balance.
     function syncRule() external {
         Rule storage rule = rules[msg.sender];
+        if (rule.nonce == 0) revert NothingToSync();
+        // Nothing left in the guard means nothing for the mirror to learn from a re-announcement: the rule is
+        // gone and so is the escrow it was about. Without this an account could cancel, withdraw, and then keep
+        // emitting subscribed events once a minute for ever.
+        if (!rule.active && balance[msg.sender] == 0) revert NothingToSync();
+        uint64 last = lastSyncAt[msg.sender];
+        if (last != 0 && block.timestamp < uint256(last) + SYNC_COOLDOWN) revert SyncTooSoon();
+        lastSyncAt[msg.sender] = uint64(block.timestamp);
+
         if (rule.active) {
             emit RuleRegistered(
                 msg.sender,
@@ -386,32 +413,34 @@ contract PositionGuard is AbstractCallback {
 
         Rule storage rule = rules[user_];
         if (!rule.active) {
-            // The mirror was ahead of us (rule cancelled after the callback was queued). Nothing to do.
-            // The event names the version the callback carried, not the current one, so it can never
-            // end a rule the user armed in the meantime.
-            emit RuleFailed(user_, 0, "NO_ACTIVE_RULE", nonce_, block.timestamp);
+            // The mirror was ahead of us (rule cancelled after the callback was queued). Nothing to do, and
+            // nothing terminal to say: the event names the version the callback carried, not the current one,
+            // and a tombstone here could end a rule the user armed in the meantime.
+            emit RuleCallbackIgnored(user_, "NO_ACTIVE_RULE", nonce_, block.timestamp);
             return;
         }
         if (rule.nonce != nonce_) {
             // The user re-armed while this callback was in flight; the old authorisation is void.
-            emit RuleFailed(user_, 0, "STALE_RULE", nonce_, block.timestamp);
+            emit RuleCallbackIgnored(user_, "STALE_RULE", nonce_, block.timestamp);
             return;
         }
 
-        // One decision, one attempt. A proxy that delivers the same payload twice (or a mirror that
-        // re-broadcasts an old one) must not be able to spend the user's whole attempt budget on a single
-        // refusal: the second delivery changes nothing at all.
-        if (attemptId_ == 0 || attemptId_ <= rule.lastAttempt) {
-            emit RuleAttemptDiscarded(user_, "DUPLICATE_ATTEMPT", nonce_, attemptId_, block.timestamp);
+        // A decision number is 1..MAX_ATTEMPTS: the mirror issues at most that many for one version, so a
+        // payload claiming anything else is not a decision this system can have made.
+        if (attemptId_ == 0 || attemptId_ > MAX_ATTEMPTS) {
+            emit RuleAttemptDiscarded(user_, "ATTEMPT_ID_OUT_OF_RANGE", nonce_, attemptId_, block.timestamp);
             return;
         }
-        rule.lastAttempt = attemptId_;
 
         // Two kinds of "no". An *attempt* that is merely old (or claims the future) is discarded without
         // touching the rule: the mirror keeps tracking the same version, and the next fresh attempt can
         // still protect the position. A *verdict* about the world - the venue is not under the stop, there
         // is no liquidity, the fill would be under the user's own absolute floor - is an attempt refused,
         // and five of those end that version on both chains at once.
+        //
+        // Every age check runs *before* the attempt is recorded: a stale or malformed payload must not consume
+        // the decision number a fresh one will carry, or a single delayed delivery could make the next valid
+        // attempt look like a duplicate.
         if (decidedAt_ > block.timestamp + MAX_TRIGGER_SKEW) {
             emit RuleAttemptDiscarded(user_, "TRIGGER_IN_FUTURE", nonce_, attemptId_, block.timestamp);
             return;
@@ -428,6 +457,15 @@ contract PositionGuard is AbstractCallback {
             emit RuleAttemptDiscarded(user_, "QUOTE_EXPIRED", nonce_, attemptId_, block.timestamp);
             return;
         }
+
+        // One decision, one attempt. A proxy that delivers the same payload twice (or a mirror that
+        // re-broadcasts an old one) must not be able to spend the user's whole attempt budget on a single
+        // refusal: the second delivery changes nothing at all.
+        if (attemptId_ <= rule.lastAttempt) {
+            emit RuleAttemptDiscarded(user_, "DUPLICATE_ATTEMPT", nonce_, attemptId_, block.timestamp);
+            return;
+        }
+        rule.lastAttempt = attemptId_;
 
         string memory refusal = _refusalReason(rule, triggerPrice_);
         if (bytes(refusal).length != 0) {
@@ -451,11 +489,11 @@ contract PositionGuard is AbstractCallback {
     {
         Rule storage rule = rules[user_];
         if (!rule.active) {
-            emit RuleFailed(user_, 0, "NO_ACTIVE_RULE", nonce_, block.timestamp);
+            emit RuleCallbackIgnored(user_, "NO_ACTIVE_RULE", nonce_, block.timestamp);
             return;
         }
         if (rule.nonce != nonce_) {
-            emit RuleFailed(user_, 0, "STALE_RULE", nonce_, block.timestamp);
+            emit RuleCallbackIgnored(user_, "STALE_RULE", nonce_, block.timestamp);
             return;
         }
         _endRule(user_, rule, rule.amountWeth, "ATTEMPTS_EXHAUSTED");
@@ -510,7 +548,7 @@ contract PositionGuard is AbstractCallback {
         balance[user_] -= amountIn;
         activeRules -= 1;
         if (!usdc.transfer(user_, amountOut)) revert TransferFailed();
-        emit RuleProtected(user_, amountIn, amountOut, triggerPrice_, effectiveMinOut, nonce, block.timestamp);
+        emit RuleProtected(user_, amountIn, amountOut, triggerPrice_, effectiveMinOut, nonce, attemptId_, block.timestamp);
     }
 
     /// @dev Every reason this chain refuses to act on a callback that names the live rule, checked against

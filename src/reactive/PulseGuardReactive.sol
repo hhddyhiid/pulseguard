@@ -16,22 +16,29 @@ import { PositionGuard } from "../guard/PositionGuard.sol";
 ///   2. Mirrors the user's protection rules from the destination guard's own events, so the guard stays
 ///      the source of truth for funds while the reactive side gets an executable copy.
 ///   3. Decides, per event, whether any armed rule is breached *and* whether the price it would act on is
-///      corroborated: a venue that has moved far away from the other monitored venue is reported as an
-///      anomaly and may not fire a rule, because a single venue's dislocation is not a market crash.
+///      corroborated: at least one other venue must publish a fresh quote of its own inside the band, and a
+///      fresh venue outside the band blocks the sale outright. A single venue's dislocation is not a market
+///      crash, and a venue that has gone quiet is an absent vote, not consent.
 ///   4. Computes the exact `minOut` floor for the protection swap from the mirrored reserves of the
 ///      execution venue, and carries both the decision time and the origin chain's price-observation time,
 ///      so the guard can age the decision and the price behind it separately.
-///   5. Runs a per-rule state machine (Armed -> Pending -> Done/Failed) with a bounded attempt budget: every
-///      callback it issues is numbered, a callback that produces no answer is retried after a cooldown, and
-///      a rule that has spent its attempts is ended on both chains (`abandon`) so its escrow cannot stay
-///      locked for ever.
+///   5. Runs a per-rule state machine (Armed -> Pending -> Done/Failed, with an Abandoning window) with a
+///      bounded attempt budget: every callback it issues is numbered, a callback that produces no answer is
+///      retried after a cooldown, and a rule that has spent its attempts is asked to end on both chains. The
+///      mirror keeps the slot until the guard's own end-of-rule event confirms it, because a mirror that
+///      forgets a rule the chain holding the money still has is the deadlock this design exists to avoid.
 contract PulseGuardReactive is AbstractReactive {
+    /// @dev `None` means "this mirror has never seen a version for this user"; it is not a state a live rule
+    /// can be in. `Abandoning` is the window between asking the guard to end a rule and the guard's own
+    /// end-of-rule event arriving: the mirror keeps the slot (and keeps retrying) until Base acknowledges.
     enum RuleStatus {
         None,
         Armed,
         Pending,
         Done,
-        Failed
+        Failed,
+        Abandoning,
+        Cancelled
     }
 
     struct Venue {
@@ -72,6 +79,9 @@ contract PulseGuardReactive is AbstractReactive {
         uint8 attempts;
         /// @dev The user's own absolute payout floor, carried for the dashboard and the audit trail.
         uint256 minOutAbsolute;
+        /// @dev How many times this mirror has asked the guard to end an exhausted rule. Bounded, so a
+        /// channel that never delivers cannot spend REACT for ever on the same request.
+        uint8 abandonTries;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -87,13 +97,19 @@ contract PulseGuardReactive is AbstractReactive {
     uint256 internal constant RULE_CANCELLED_TOPIC_0 =
         uint256(keccak256("RuleCancelled(address,uint256,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
-        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)"));
+        uint256(keccak256("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_FAILED_TOPIC_0 =
         uint256(keccak256("RuleFailed(address,uint256,string,uint256,uint256)"));
     uint256 internal constant RULE_ATTEMPT_TOPIC_0 =
         uint256(keccak256("RuleAttemptRefused(address,string,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_DISCARDED_TOPIC_0 =
         uint256(keccak256("RuleAttemptDiscarded(address,string,uint256,uint256,uint256)"));
+    /// @dev Not an end-of-rule event: the guard telling the mirror it will not act on a callback. Subscribed
+    /// only so that a rule the mirror is still chasing can learn the guard no longer holds it at all.
+    uint256 internal constant RULE_IGNORED_TOPIC_0 =
+        uint256(keccak256("RuleCallbackIgnored(address,string,uint256,uint256)"));
+    /// @dev `bytes32` of a 14-byte reason string, left-aligned exactly as a short ABI string word is.
+    bytes32 internal constant REASON_NO_ACTIVE_RULE = bytes32("NO_ACTIVE_RULE");
 
     // ---------------------------------------------------------------------------------------------
     // Limits and defaults
@@ -116,6 +132,10 @@ contract PulseGuardReactive is AbstractReactive {
     /// @dev Callbacks issued for one rule version before the rule is ended on both chains. Equal to the
     /// guard's own MAX_ATTEMPTS, so neither side can outlast the other.
     uint8 public constant MAX_DELIVERY_ATTEMPTS = 5;
+    /// @dev How many times the mirror re-sends an abandon request before it stops spending REACT on one the
+    /// channel will not deliver. The record stays (and says so) until the guard's own event arrives or the
+    /// user cancels on Base.
+    uint8 public constant MAX_ABANDON_TRIES = 3;
     /// @dev How far a venue's own timestamp may run ahead of this chain's clock. Anything further is a clock
     /// artefact, not an observation, and is dropped instead of narrowing into a reverting conversion.
     uint64 public constant MAX_ORIGIN_SKEW = 300;
@@ -175,12 +195,25 @@ contract PulseGuardReactive is AbstractReactive {
         address indexed user, uint256 triggerPrice, uint256 minOut, address execPool, uint256 timestamp
     );
     event VenueAnomaly(address indexed pool, uint256 price, uint256 referencePrice);
+    /// @dev The execution venue had a price but nothing independent to corroborate it: no fresh quote from any
+    /// other venue, or a fresh one outside the band. No rule is evaluated on it.
+    event VenueUncorroborated(address indexed execPool, uint256 price, uint256 freshVenues);
     event ReservesUpdated(address indexed pool, uint256 usdcReserve, uint256 wethReserve, uint256 timestamp);
     /// @dev The network refused to schedule a callback. The rule is untouched apart from the wasted attempt,
     /// and the rest of the round carries on: one rule's scheduling failure no longer unwinds the others.
     event CallbackRejected(address indexed user, uint256 attemptId, uint256 timestamp);
-    /// @dev A rule spent its attempt budget and was ended on both chains.
-    event RuleAbandoned(address indexed user, uint256 nonce, uint256 attempts, uint256 timestamp);
+    /// @dev A rule spent its attempt budget and the guard was asked to end it. The slot stays until the
+    /// guard's own end-of-rule event arrives: asking is not the same as being acknowledged.
+    event RuleAbandonRequested(
+        address indexed user, uint256 nonce, uint256 attempts, uint256 tryNumber, uint256 timestamp
+    );
+    /// @dev The abandon request was not acknowledged after the bounded number of tries. The mirror keeps the
+    /// record (so nobody believes the rule is gone) and stops paying REACT for it; the user's `cancelRule()`
+    /// on Base remains the release.
+    event RuleAbandonUnacknowledged(address indexed user, uint256 nonce, uint256 tries, uint256 timestamp);
+    /// @dev An end-of-rule event for a version this mirror never tracked; the version is remembered so a late
+    /// registration cannot arm it afterwards.
+    event RuleEndedUntracked(address indexed user, uint256 eventNonce, RuleStatus status);
     /// @dev A rule slot held by a rule that is no longer live was freed to make room.
     event RuleSlotReclaimed(address indexed user, uint256 nonce);
 
@@ -358,7 +391,7 @@ contract PulseGuardReactive is AbstractReactive {
                 _evaluate();
             }
         } else if (topic0 == RULE_CANCELLED_TOPIC_0) {
-            _settle(log_, RuleStatus.None);
+            _settle(log_, RuleStatus.Cancelled);
         } else if (topic0 == RULE_PROTECTED_TOPIC_0) {
             _settle(log_, RuleStatus.Done);
         } else if (topic0 == RULE_FAILED_TOPIC_0) {
@@ -367,6 +400,8 @@ contract PulseGuardReactive is AbstractReactive {
             _onAttemptAnswered(log_, true);
         } else if (topic0 == RULE_DISCARDED_TOPIC_0) {
             _onAttemptAnswered(log_, false);
+        } else if (topic0 == RULE_IGNORED_TOPIC_0) {
+            _onCallbackIgnored(log_);
         }
     }
 
@@ -427,14 +462,28 @@ contract PulseGuardReactive is AbstractReactive {
             _invalidateQuote(venue, usdcReserve, wethReserve);
             return false;
         }
-        if (usdcReserve == venue.usdcReserve && wethReserve == venue.wethReserve) return false;
+
+        // The venue's own clock is bounded before it is narrowed to uint64: a payload carrying a wild value
+        // must be dropped, not converted into a price nobody can age (or a uint64 that wraps). Read before the
+        // equality check below, because the same reserves published again at a later time is a *fresh* quote:
+        // a venue that has not traded must not age out of its freshness window just because nobody moved it.
+        uint64 published = _boundedOriginTs(log_.contractAddress, log_.topic0, originTs);
+
+        if (usdcReserve == venue.usdcReserve && wethReserve == venue.wethReserve) {
+            // Same reserves, but a newer publication time: the venue is still standing behind this price. This
+            // also prices a venue whose earlier log carried no time at all (a plain V2 `Sync`).
+            if (published > venue.originTs) {
+                venue.originTs = published;
+                venue.updatedAt = uint64(block.timestamp);
+                emit ReservesUpdated(venue.pool, usdcReserve, wethReserve, block.timestamp);
+            }
+            return false;
+        }
 
         venue.usdcReserve = usdcReserve;
         venue.wethReserve = wethReserve;
         venue.updatedAt = uint64(block.timestamp);
-        // The venue's own clock is bounded before it is narrowed to uint64: a payload carrying a wild value
-        // must be dropped, not converted into a price nobody can age (or a uint64 that wraps).
-        venue.originTs = _boundedOriginTs(log_.contractAddress, log_.topic0, originTs);
+        venue.originTs = published;
 
         emit ReservesUpdated(log_.contractAddress, usdcReserve, wethReserve, block.timestamp);
         return true;
@@ -457,6 +506,7 @@ contract PulseGuardReactive is AbstractReactive {
         venue_.usdcReserve = 0;
         venue_.wethReserve = 0;
         venue_.updatedAt = 0;
+        venue_.originTs = 0;
         emit VenueAnomaly(venue_.pool, usdcReserve_, wethReserve_);
     }
 
@@ -489,13 +539,28 @@ contract PulseGuardReactive is AbstractReactive {
         }
 
         Rule storage rule = rules[user];
+        if (nonce == 0) {
+            emit RuleRejected(user, "INVALID_RULE");
+            return false;
+        }
         // A redelivered older registration must not resurrect a rule the user has since replaced, or one
-        // this mirror has already settled - the version counter survives the slot. The same version *is*
-        // accepted again while the rule is still tracked: that is how a user re-announces a rule the mirror
-        // lost (after a pause, or a registration that never reached it) via PositionGuard.syncRule().
-        if (nonce < rule.nonce || (nonce == rule.nonce && !inTable[user])) {
+        // this mirror has already settled - the version counter survives the slot.
+        if (nonce < rule.nonce) {
             emit RuleVersionMismatch(user, nonce, rule.nonce);
             return false;
+        }
+        if (nonce == rule.nonce) {
+            // The same version the mirror is already tracking: a redelivery, or a `syncRule()` re-announcement.
+            // It changes nothing at all - not the status, not the retry cooldown, not the attempt number - so a
+            // duplicate cannot restart an in-flight decision or hand the user a second attempt budget.
+            if (inTable[user]) return false;
+            // Not tracked. The same version can only be adopted when this mirror never saw it; a version it
+            // saw end stays ended (its terminal status is what `_settle` recorded), so a finished rule cannot
+            // come back from a late delivery.
+            if (rule.status != RuleStatus.None) {
+                emit RuleVersionMismatch(user, nonce, rule.nonce);
+                return false;
+            }
         }
         if (!inTable[user]) {
             // Capacity is checked only after every slot that no longer holds a live rule has been reclaimed:
@@ -519,6 +584,11 @@ contract PulseGuardReactive is AbstractReactive {
         rule.minOutAbsolute = minOutAbsolute;
         rule.status = RuleStatus.Armed;
         rule.pendingUntil = 0;
+        // A strictly newer version starts its own budget: nothing an old version spent (or its last decision
+        // number) may follow the user into a rule they armed afterwards.
+        rule.attempts = 0;
+        rule.attemptId = 0;
+        rule.abandonTries = 0;
 
         emit RuleMirrored(user, amountWeth, stopPrice);
         return true;
@@ -526,13 +596,20 @@ contract PulseGuardReactive is AbstractReactive {
 
     /// @dev Frees slots held by rules this mirror no longer tracks as live, and reports each one. A rule can
     /// only be in a terminal state and still in the table if its settlement was lost on the way here, so the
-    /// sweep is safe: the guard remains the authority for the money either way.
+    /// sweep is safe: the guard remains the authority for the money either way. A rule whose abandon request
+    /// went unacknowledged is also dead from this side (no REACT is spent on it any more) and is reclaimed the
+    /// same way, with the record kept so the trail still says what happened.
     function _reclaimDeadSlots() private {
         uint256 i = 0;
         while (i < ruleUsers.length) {
             address user = ruleUsers[i];
             Rule storage rule = rules[user];
-            if (rule.status == RuleStatus.Armed || rule.status == RuleStatus.Pending) {
+            bool live = rule.status == RuleStatus.Armed || rule.status == RuleStatus.Pending;
+            // An `Abandoning` rule still inside its confirmation window is not dead: it is waiting for Base (or
+            // for its own next retry). Only one that has explicitly given up (`pendingUntil` pinned to max after
+            // the bounded retries) may be reclaimed for capacity.
+            bool retrying = rule.status == RuleStatus.Abandoning && rule.pendingUntil != type(uint64).max;
+            if (live || retrying) {
                 i++;
                 continue;
             }
@@ -557,11 +634,11 @@ contract PulseGuardReactive is AbstractReactive {
             if (log_.data.length < 160) return (false, 0);
             return (true, _word(log_.data, 2));
         }
-        // RuleCancelled: amountWeth, nonce, timestamp   |   RuleProtected: amountIn, out, trigger, minOut, nonce, ts
-        uint256 expected = status == RuleStatus.None ? 96 : 192;
+        // RuleCancelled: amountWeth, nonce, timestamp   |   RuleProtected: amountIn, out, trigger, minOut, nonce, attemptId, ts
+        uint256 expected = status == RuleStatus.Cancelled ? 96 : 224;
         if (log_.data.length != expected) return (false, 0);
         // RuleCancelled: nonce is word 1   |   RuleProtected: nonce is word 4
-        uint256 word = status == RuleStatus.None ? 1 : 4;
+        uint256 word = status == RuleStatus.Cancelled ? 1 : 4;
         return (true, _word(log_.data, word));
     }
 
@@ -588,7 +665,9 @@ contract PulseGuardReactive is AbstractReactive {
 
         if (rule.status == RuleStatus.Pending) {
             rule.status = RuleStatus.Armed;
-            rule.pendingUntil = 0;
+            // A refusal re-arms the rule, but not instantly: the next decision waits out the cooldown, so a
+            // pool that keeps printing refused prices cannot spend the whole attempt budget in one second.
+            rule.pendingUntil = uint64(block.timestamp) + RETRY_COOLDOWN;
             emit RuleSettled(user, RuleStatus.Armed, block.timestamp);
         }
     }
@@ -601,11 +680,21 @@ contract PulseGuardReactive is AbstractReactive {
             emit MalformedLog(log_.contractAddress, log_.topic0, log_.data.length);
             return;
         }
+        // Version 0 cannot exist: the guard's first rule is version 1. An event that names it is noise and
+        // must not become a tombstone a real registration could later be compared against.
+        if (nonce == 0) return;
 
-        if (rule.status == RuleStatus.None) {
+        if (!inTable[user]) {
             // The mirror never tracked this rule (a delivery gap, or an event that overtook its registration).
-            // Remember the version it ended anyway, so a late registration cannot arm it afterwards.
-            if (nonce > rule.nonce) rule.nonce = nonce;
+            // Remember both the version and the fact that it ended, so a late registration of it cannot arm it
+            // afterwards: a finished rule does not come back. An outcome it already recorded for the same
+            // version is *not* overwritten - a late `RuleCancelled` (a user's `syncRule()` after a payment)
+            // cannot rewrite "Done" into "Cancelled".
+            if (nonce > rule.nonce || (nonce == rule.nonce && rule.status == RuleStatus.None)) {
+                rule.nonce = nonce;
+                rule.status = status;
+                emit RuleEndedUntracked(user, nonce, status);
+            }
             return;
         }
 
@@ -630,12 +719,37 @@ contract PulseGuardReactive is AbstractReactive {
         rule.status = status;
         rule.pendingUntil = 0;
         emit RuleSettled(user, status, block.timestamp);
-        // Terminal rules free their mirror slot: the cap counts live rules, not history.
+        // Terminal rules free their mirror slot: the cap counts live rules, not history. This is also the
+        // acknowledgement that ends an `Abandoning` rule - the slot is held until the guard says it ended.
         _removeRule(user);
     }
 
-    /// @dev Frees the slot but keeps the version counter: the struct is emptied of everything except the
-    /// nonce, so a later redelivery of an old registration is recognised as old instead of re-arming it.
+    /// @dev The guard said it will not act on this callback because it has no *active* rule at the version the
+    /// callback named. That is the missing acknowledgement for an `Abandoning` rule whose end-of-rule event was
+    /// lost: the rule is not live on the chain that holds the money, so the mirror stops tracking it too. A
+    /// `STALE_RULE` answer is not an end - the user armed a newer version, and that version has its own life.
+    function _onCallbackIgnored(LogRecord memory log_) private {
+        address user = address(uint160(log_.topic1));
+        if (!inTable[user]) return;
+        Rule storage rule = rules[user];
+        // RuleCallbackIgnored(address, string reason, uint256 nonce, uint256 timestamp): a dynamic head, so
+        // the reason offset is word 0, nonce word 1, timestamp word 2, length word 3, bytes word 4.
+        if (log_.data.length < 5 * 32) {
+            emit MalformedLog(log_.contractAddress, log_.topic0, log_.data.length);
+            return;
+        }
+        if (_word(log_.data, 3) != 14 || _word(log_.data, 4) != uint256(REASON_NO_ACTIVE_RULE)) return;
+        uint256 nonce = _word(log_.data, 1);
+        if (nonce == 0 || nonce != rule.nonce) return;
+
+        rule.status = RuleStatus.Cancelled;
+        rule.pendingUntil = 0;
+        emit RuleSettled(user, RuleStatus.Cancelled, block.timestamp);
+        _removeRule(user);
+    }
+    /// @dev Frees the slot but keeps the version counter *and* the outcome: the struct is emptied of
+    /// everything except those, so a later redelivery of a registration for a version that already ended is
+    /// recognised as finished instead of re-arming it.
     function _removeRule(address user_) private {
         uint256 len = ruleUsers.length;
         for (uint256 i = 0; i < len; i++) {
@@ -646,8 +760,10 @@ contract PulseGuardReactive is AbstractReactive {
             }
         }
         uint256 seen = rules[user_].nonce;
+        RuleStatus outcome = rules[user_].status;
         delete rules[user_];
         rules[user_].nonce = seen;
+        rules[user_].status = outcome;
         inTable[user_] = false;
     }
 
@@ -661,12 +777,17 @@ contract PulseGuardReactive is AbstractReactive {
         address execPool_ = execPool;
         if (guard_ == address(0) || execPool_ == address(0)) return;
 
+        // Ending an exhausted rule does not depend on a price: a rule stuck in `Abandoning` must keep asking
+        // Base even when the mirror cannot price anything - an unpriceable venue is one of the ways it gets
+        // stuck. The price gate below is for *decisions*, not for bookkeeping.
+        _retryAbandons();
+
         uint256 referencePrice = _venuePrice(execPool);
         if (referencePrice == type(uint256).max) return;
 
         uint256 triggerPrice = _triggerPrice(referencePrice);
         // No corroborated price means no decision: a rule is never fired on a quote the other venue
-        // contradicts, and never re-armed on one either.
+        // contradicts or fails to corroborate, and never re-armed on one either.
         if (triggerPrice == type(uint256).max) return;
 
         uint256 len = ruleUsers.length;
@@ -676,48 +797,86 @@ contract PulseGuardReactive is AbstractReactive {
         // curve, so the reserves are simulated forward between fires: the second user's floor is computed
         // from the depth the first user left behind, not from a price that no longer exists.
         Sim memory sim = Sim({ usdc: venues[execPool_].usdcReserve, weth: venues[execPool_].wethReserve });
+        _walkRules(triggerPrice, execPool_, len, sim);
+    }
 
+    /// @dev Re-sends the abandon request for every rule whose cooldown has run out. Runs before the price gate,
+    /// with its own share of the per-reaction work budget.
+    function _retryAbandons() private {
+        uint256 len = ruleUsers.length;
+        if (len == 0) return;
+        uint64 nowTs = uint64(block.timestamp);
+        uint256 start = cursor;
+        uint256 work;
+        for (uint256 i = 0; i < len && work < MAX_FIRES_PER_REACT; i++) {
+            if (ruleUsers.length != len) break;
+            address user = ruleUsers[(start + i) % len];
+            Rule storage rule = rules[user];
+            if (rule.status != RuleStatus.Abandoning) continue;
+            if (nowTs < rule.pendingUntil) continue;
+            work++;
+            _abandon(user, rule);
+        }
+    }
+
+    /// @dev One pass over the rule table for one decision. Split out of `_evaluate` so the walk keeps its
+    /// locals inside the stack: this contract already spends most of its frames on the mirror and the
+    /// decision path, and "too deep" is a compiler limit, not a design one.
+    /// @dev Work, not just successes, is bounded: a scheduler that refuses every request must not let one
+    /// reaction walk the whole table and ask for all 32 callbacks. Every attempt (or abandon) this round
+    /// issues counts, whether the network accepted it or not.
+    function _walkRules(uint256 triggerPrice_, address execPool_, uint256 len_, Sim memory sim_) private {
         uint256 start = cursor;
         uint256 fired;
+        uint256 work;
         uint64 nowTs = uint64(block.timestamp);
 
-        for (uint256 i = 0; i < len && fired < MAX_FIRES_PER_REACT; i++) {
+        for (uint256 i = 0; i < len_ && work < MAX_FIRES_PER_REACT; i++) {
             // Ending a rule frees its slot by swapping the last entry into its place, which invalidates the
             // rest of this walk: the round stops here and the next log picks up from the new table.
-            if (ruleUsers.length != len) break;
+            if (ruleUsers.length != len_) break;
 
-            uint256 index = (start + i) % len;
+            uint256 index = (start + i) % len_;
             address user = ruleUsers[index];
             Rule storage rule = rules[user];
 
             if (rule.status == RuleStatus.Armed) {
-                if (triggerPrice > rule.stopPrice) continue;
+                if (triggerPrice_ > rule.stopPrice) continue;
                 if (nowTs < rule.pendingUntil) continue; // a refused attempt waits out the cooldown
-                if (_attempt(user, rule, triggerPrice, execPool_, sim)) {
-                    _simulateSale(execPool_, rule.amountWeth, sim);
+                work++;
+                // The cursor advances for every attempt, not only for the ones that succeed: a rule whose
+                // scheduling keeps failing at the head of the table would otherwise be asked for the whole
+                // budget on every round while the rules behind it never get a turn.
+                cursor = (index + 1) % len_;
+                if (_attempt(user, rule, triggerPrice_, execPool_, sim_)) {
+                    _simulateSale(execPool_, rule.amountWeth, sim_);
                     fired++;
-                    cursor = (index + 1) % len;
                 }
             } else if (rule.status == RuleStatus.Pending && nowTs >= rule.pendingUntil) {
-                if (triggerPrice > rule.stopPrice) {
+                if (triggerPrice_ > rule.stopPrice) {
                     // Price recovered before the callback landed: re-arm instead of forcing the exit.
                     rule.status = RuleStatus.Armed;
                     rule.pendingUntil = 0;
                     emit RuleSettled(user, RuleStatus.Armed, block.timestamp);
                     continue;
                 }
-                if (_attempt(user, rule, triggerPrice, execPool_, sim)) {
-                    _simulateSale(execPool_, rule.amountWeth, sim);
+                work++;
+                cursor = (index + 1) % len_;
+                if (_attempt(user, rule, triggerPrice_, execPool_, sim_)) {
+                    _simulateSale(execPool_, rule.amountWeth, sim_);
                     fired++;
-                    cursor = (index + 1) % len;
                 }
+            } else if (rule.status == RuleStatus.Abandoning && nowTs >= rule.pendingUntil) {
+                // The guard has not confirmed the end of this rule yet: ask again (bounded), never forget it.
+                work++;
+                _abandon(user, rule);
             }
         }
     }
 
     /// @dev One attempt at protecting a rule: issue a numbered callback, or - when the attempt budget is
-    /// gone - end the rule on both chains so the user's escrow cannot stay locked behind a rule that the
-    /// network can no longer act on.
+    /// gone - ask the guard to end the rule. The mirror keeps its record of the rule until the guard's own
+    /// end-of-rule event arrives: asking is not an acknowledgement.
     function _attempt(
         address user_,
         Rule storage rule_,
@@ -739,23 +898,39 @@ contract PulseGuardReactive is AbstractReactive {
         return false;
     }
 
-    /// @dev Ends a rule whose attempt budget is spent: the guard is told (so the rule stops holding escrow
-    /// and the user can withdraw), and the mirror forgets it while remembering its version.
+    /// @dev Asks the guard to end a rule whose attempt budget is spent, and keeps the slot until the guard's
+    /// own `RuleFailed` for that version confirms it. Bounded: after MAX_ABANDON_TRIES the mirror stops
+    /// spending REACT on a channel that is not delivering, says so, and keeps the record (the user's
+    /// `cancelRule()` on Base remains the release for the escrow).
     function _abandon(address user_, Rule storage rule_) private {
         uint256 nonce = rule_.nonce;
-        uint256 attemptsSpent = rule_.attempts;
-        bool scheduled = _request(
+        if (rule_.abandonTries >= MAX_ABANDON_TRIES) {
+            if (rule_.pendingUntil != type(uint64).max) {
+                rule_.pendingUntil = type(uint64).max;
+                emit RuleAbandonUnacknowledged(user_, nonce, rule_.abandonTries, block.timestamp);
+            }
+            return;
+        }
+
+        rule_.abandonTries += 1;
+        uint256 tries = rule_.abandonTries;
+        bool acknowledgedPath = _request(
             abi.encodeWithSelector(PositionGuard.abandon.selector, address(0), user_, nonce)
         );
-        rule_.status = RuleStatus.Failed;
-        rule_.pendingUntil = 0;
-        emit RuleAbandoned(user_, nonce, attemptsSpent, block.timestamp);
-        emit RuleSettled(user_, RuleStatus.Failed, block.timestamp);
-        _removeRule(user_);
-        if (!scheduled) {
-            // Nothing more can be done from here; the guard's own attempt counter and the user's cancel
-            // remain the escape hatches, and the rule is no longer consuming REACT.
-            emit CallbackRejected(user_, attemptsSpent, block.timestamp);
+        rule_.status = RuleStatus.Abandoning;
+
+        if (acknowledgedPath) {
+            rule_.pendingUntil = uint64(block.timestamp) + RETRY_COOLDOWN;
+            emit RuleAbandonRequested(user_, nonce, rule_.attempts, tries, block.timestamp);
+            return;
+        }
+
+        emit CallbackRejected(user_, tries, block.timestamp);
+        if (tries >= MAX_ABANDON_TRIES) {
+            rule_.pendingUntil = type(uint64).max;
+            emit RuleAbandonUnacknowledged(user_, nonce, tries, block.timestamp);
+        } else {
+            rule_.pendingUntil = uint64(block.timestamp) + RETRY_COOLDOWN;
         }
     }
 
@@ -843,11 +1018,10 @@ contract PulseGuardReactive is AbstractReactive {
         }
     }
 
-    /// @dev The origin time of the price this decision is built on: the venue's own observation time when the
-    /// log carried one, otherwise when the mirror received it.
+    /// @dev The origin time of the price this decision is built on. A venue is only priced when it published
+    /// that time itself, so this is never the moment the mirror happened to receive a log.
     function _observedAt(address pool_) private view returns (uint256) {
-        Venue storage venue = venues[pool_];
-        return venue.originTs > 0 ? uint256(venue.originTs) : uint256(venue.updatedAt);
+        return uint256(venues[pool_].originTs);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -863,9 +1037,12 @@ contract PulseGuardReactive is AbstractReactive {
     function _venuePriceOf(Venue storage venue_) private view returns (uint256) {
         if (venue_.usdcReserve == 0 || venue_.wethReserve == 0) return type(uint256).max;
         // A quote nobody has refreshed is not a quote - and the age that matters is the age the *origin*
-        // chain gave it, not when the relay happened to deliver it.
-        if (venue_.updatedAt == 0) return type(uint256).max;
-        uint64 published = venue_.originTs > 0 ? venue_.originTs : venue_.updatedAt;
+        // chain gave it, not when the relay happened to deliver it. A venue that publishes no observation
+        // time (a plain Uniswap-V2 `Sync`, whose payload carries no timestamp) can be mirrored but is not
+        // priced: a number without a trustworthy time is exactly how a late delivery turns into a fresh
+        // quote, and a stop-loss must never act on one.
+        if (venue_.updatedAt == 0 || venue_.originTs == 0) return type(uint256).max;
+        uint64 published = venue_.originTs;
         uint64 nowTs = uint64(block.timestamp);
         // Both comparisons are written as subtractions after an ordering check, so neither can overflow.
         if (nowTs > published && nowTs - published > MAX_QUOTE_AGE) return type(uint256).max;
@@ -874,16 +1051,32 @@ contract PulseGuardReactive is AbstractReactive {
     }
 
     /// @dev The trigger is the *execution venue's* own price, because that is the price the position will
-    /// actually be sold at - but only while the other monitored venues corroborate it. A single venue that
-    /// has been pushed far below (or above) the rest is reported as an anomaly and cannot fire a rule: a
-    /// dislocation on one pool is not evidence that the market crashed, and a stop-loss that sells into it
-    /// is a way to buy a position at a manipulated price. Venues with no fresh quote are not used either
-    /// way, so a venue that stops publishing cannot silence the protection.
+    /// actually be sold at - but only while at least one other venue corroborates it with a quote of its own
+    /// that is fresh and inside the band. This is a quorum, not a veto: a venue with no fresh quote is not
+    /// "no objection", it is an absent vote, and an absent vote cannot carry a sale. If the only venue with a
+    /// price is the one the position would be sold into, nothing fires - that is the whole point of the
+    /// second venue. A fresh venue further than the band away is reported as an anomaly and blocks the sale
+    /// the same way.
     /// @return price_ The corroborated execution-venue price, or max uint256 when it is not corroborated.
     function _triggerPrice(uint256 referencePrice_) private returns (uint256 price_) {
-        uint256 band = (referencePrice_ * MAX_VENUE_DEVIATION_BPS) / PulseMath.BPS;
-        bool corroborated = true;
+        (uint256 fresh, uint256 agreeing, bool corroborated) = _vote(referencePrice_, true);
+        if (!corroborated) {
+            emit VenueUncorroborated(execPool, referencePrice_, fresh);
+            return type(uint256).max;
+        }
+        if (fresh == 0 || agreeing == 0) {
+            // No independent quote at all: one venue's price alone is not a market.
+            emit VenueUncorroborated(execPool, referencePrice_, fresh);
+            return type(uint256).max;
+        }
+        return referencePrice_;
+    }
 
+    /// @dev Counts the other venues' votes on `referencePrice_`, optionally reporting the ones that disagree.
+    /// A quote is a vote only while it is fresh and priced.
+    function _vote(uint256 referencePrice_, bool report_) private returns (uint256 fresh_, uint256 agreeing_, bool ok_) {
+        uint256 band = (referencePrice_ * MAX_VENUE_DEVIATION_BPS) / PulseMath.BPS;
+        ok_ = true;
         uint256 len = venueList.length;
         for (uint256 i = 0; i < len; i++) {
             address pool = venueList[i];
@@ -891,15 +1084,16 @@ contract PulseGuardReactive is AbstractReactive {
 
             uint256 quote = _venuePriceOf(venues[pool]);
             if (quote == type(uint256).max) continue;
+            fresh_++;
 
             uint256 diff = quote > referencePrice_ ? quote - referencePrice_ : referencePrice_ - quote;
             if (diff > band) {
-                emit VenueAnomaly(pool, quote, referencePrice_);
-                corroborated = false;
+                if (report_) emit VenueAnomaly(pool, quote, referencePrice_);
+                ok_ = false;
+            } else {
+                agreeing_++;
             }
         }
-
-        return corroborated ? referencePrice_ : type(uint256).max;
     }
 
     function _feeOf(address pool_) private view returns (uint256) {
@@ -931,6 +1125,7 @@ contract PulseGuardReactive is AbstractReactive {
         SYSTEM.subscribe(destChainId, guard_, RULE_FAILED_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.subscribe(destChainId, guard_, RULE_ATTEMPT_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.subscribe(destChainId, guard_, RULE_DISCARDED_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        SYSTEM.subscribe(destChainId, guard_, RULE_IGNORED_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
     }
 
     function _unsubscribeGuard() private {
@@ -942,6 +1137,7 @@ contract PulseGuardReactive is AbstractReactive {
         SYSTEM.unsubscribe(destChainId, guard_, RULE_FAILED_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.unsubscribe(destChainId, guard_, RULE_ATTEMPT_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.unsubscribe(destChainId, guard_, RULE_DISCARDED_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        SYSTEM.unsubscribe(destChainId, guard_, RULE_IGNORED_TOPIC_0, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
     }
 
     function _subscribeAll() private {
@@ -984,9 +1180,41 @@ contract PulseGuardReactive is AbstractReactive {
 
     /// @notice The price a stop is judged at: the execution venue's own quote (1e18-scaled USDC per WETH).
     /// @dev The same number the fill is priced against, so the reactive decision and the guard's own
-    ///      verification can never be about two different prices.
+    ///      verification can never be about two different prices. This is the raw venue quote: it is *not* a
+    ///      statement that the quote is corroborated. Use `corroborationStatus()` for that, which is what the
+    ///      dashboard labels.
     function currentTriggerPrice() external view returns (uint256 price_) {
         price_ = _venuePrice(execPool);
         if (price_ == type(uint256).max) return 0; // unpriced, reported as zero rather than a huge number
+    }
+
+    /// @notice Whether the execution venue's price is corroborated right now, and by how many venues.
+    /// @return execPrice_   the execution venue's own quote, 0 when it has no fresh price
+    /// @return fresh_       other venues with a fresh, priced quote
+    /// @return agreeing_    of those, the ones inside the 10% band
+    /// @return disagreeing_ of those, the ones outside it
+    /// @return corroborated_ agreeing_ >= 1 and disagreeing_ == 0 and the execution venue is priced at all
+    function corroborationStatus()
+        external
+        view
+        returns (uint256 execPrice_, uint256 fresh_, uint256 agreeing_, uint256 disagreeing_, bool corroborated_)
+    {
+        uint256 price = _venuePrice(execPool);
+        if (price == type(uint256).max) return (0, 0, 0, 0, false);
+        execPrice_ = price;
+
+        // A view cannot emit, so the votes are counted here without the anomaly report.
+        uint256 band = (price * MAX_VENUE_DEVIATION_BPS) / PulseMath.BPS;
+        uint256 len = venueList.length;
+        for (uint256 i = 0; i < len; i++) {
+            address pool = venueList[i];
+            if (pool == execPool) continue;
+            uint256 quote = _venuePriceOf(venues[pool]);
+            if (quote == type(uint256).max) continue;
+            fresh_++;
+            uint256 diff = quote > price ? quote - price : price - quote;
+            if (diff > band) disagreeing_++; else agreeing_++;
+        }
+        corroborated_ = fresh_ >= 1 && agreeing_ >= 1 && disagreeing_ == 0;
     }
 }
