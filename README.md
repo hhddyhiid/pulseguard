@@ -7,6 +7,8 @@ later the position sitting in a guard is exited into stablecoins, with a slippag
 contract computed itself from reserves it mirrored log by log. No keeper bot, no backend,
 no oracle service — just event logs, a reactive contract that does real arithmetic, and a callback.
 
+> **In a hurry? [`docs/JUDGE_GUIDE.md`](docs/JUDGE_GUIDE.md) walks the three on-chain transactions in two minutes.**
+
 ```
 Base Sepolia (200ms blocks)          Reactive Lasna (1s, instant finality)   Base Sepolia
 ───────────────────                  ────────────────────────────────────    ────────────
@@ -154,6 +156,7 @@ ops/local_demo.py                   the whole loop on a bare anvil chain, no fun
 ops/latency.py                      finds the three txs of a loop and records the latency
 dashboard/index.html                zero-dependency dashboard (reads RPC directly)
 docs/DEMO_SCRIPT.md                 the 3-minute demo script, shot by shot
+docs/JUDGE_GUIDE.md                 a two-minute path through the evidence, for a judge
 demo.mp4                            the demo video
 ```
 
@@ -178,6 +181,7 @@ python3 ops/deploy.py liquidity     # seed both venues AFTER the subscriptions e
 python3 ops/deploy.py rule          # fund the guard and arm a 2,400 stop on 2 mWETH
 
 # 4. arm, then trigger: one trade on ALPHA, then measure the loop
+python3 ops/deploy.py control       # optional: dump BETA first, prove fires() does not move
 python3 ops/deploy.py trigger
 python3 ops/latency.py
 

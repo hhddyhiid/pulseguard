@@ -297,9 +297,9 @@ def card_numbers(dep, ev):
     draw.text((110, 130), "The loop, in seconds", font=font(56, bold=True), fill=TEXT)
     lat = (ev[-1]["latencyMs"] if ev else {"originToReactive": 0, "reactiveToCallback": 0, "originToCallback": 0})
     cards = [
-        ("origin event → react()", f"{lat['originToReactive'] / 1000:.1f}s", "Base Sepolia → Lasna"),
-        ("react() → callback", f"{lat['reactiveToCallback'] / 1000:.1f}s", "Lasna → Base Sepolia"),
-        ("price move → protected", f"{lat['originToCallback'] / 1000:.1f}s", "end to end"),
+        ("origin event → react()", human_latency(lat["originToReactive"]), "Base Sepolia → Lasna"),
+        ("react() → callback", human_latency(lat["reactiveToCallback"]), "Lasna → Base Sepolia"),
+        ("price move → protected", human_latency(lat["originToCallback"]), "end to end"),
     ]
     x = 110
     for title, value, sub in cards:
@@ -391,9 +391,16 @@ def card_closing(dep, ev):
 # ---------------------------------------------------------------------------------------------
 
 
+def human_latency(ms):
+    """Block timestamps here are whole seconds: a 0 difference is "same second", not "0.0s"."""
+    if ms <= 0:
+        return "< 1s"
+    return f"{ms / 1000:.1f}s"
+
+
 def narration(dep, ev):
     lat = ev[-1]["latencyMs"] if ev else {"originToReactive": 0, "reactiveToCallback": 0, "originToCallback": 0}
-    l1 = f"{lat['originToReactive'] / 1000:.1f} seconds"
+    l1 = "under a second" if lat["originToReactive"] <= 0 else f"{lat['originToReactive'] / 1000:.1f} seconds"
     l2 = f"{lat['reactiveToCallback'] / 1000:.1f} seconds"
     l3 = f"{lat['originToCallback'] / 1000:.1f} seconds"
     return [
