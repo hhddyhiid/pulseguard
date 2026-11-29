@@ -77,10 +77,15 @@ KEY = ENV["PRIVATE_KEY"]
 ADDRESS = ENV["ADDRESS"]
 
 
+def redact(text):
+    """Never let a failure surface echo the deployment key back into a log or a screenshot."""
+    return text.replace(KEY, "0x<redacted>") if KEY else text
+
+
 def run(*args, check=True):
     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
     if check and result.returncode != 0:
-        raise SystemExit(f"command failed: {' '.join(args)}\n{result.stdout}\n{result.stderr}")
+        raise SystemExit(f"command failed: {redact(' '.join(args))}\n{redact(result.stdout)}\n{redact(result.stderr)}")
     return result
 
 
@@ -146,13 +151,20 @@ def deploy(chain, contract, *ctor_args, value=None):
         "--json",
         f"src/{contract}.sol:{contract.split('/')[-1]}",
     ]
+    # `--value` first: older forge versions read everything after `--constructor-args` as an argument.
+    if value is not None:
+        cmd += ["--value", str(value)]
     if ctor_args:
         cmd += ["--constructor-args", *[str(a) for a in ctor_args]]
     multiplier = os.environ.get("GAS_MULTIPLIER")
     if multiplier:
         cmd += ["--gas-estimate-multiplier", multiplier]
-    if value:
-        cmd += ["--value", str(value)]
+    # A node charges the *gas limit*, not the gas used, when it checks that the sender can afford the
+    # transaction. forge's default limit is generous; on a chain with a flat 100 gwei price that buffer is
+    # itself unaffordable, so an explicit limit can be passed.
+    gas_limit = os.environ.get("DEPLOY_GAS_LIMIT")
+    if gas_limit:
+        cmd += ["--gas-limit", gas_limit]
     payload = parse_json(run(*cmd).stdout)
     address = payload.get("deployedTo") or payload.get("contractAddress")
     return address, payload.get("transactionHash")
@@ -212,7 +224,7 @@ def cmd_contracts():
     # ~3.23M gas (~0.323 lREACT) and everything left over is the contract's balance for paying
     # the system contract each time `react()` runs. Keep the seed modest and top the contract up
     # with a plain transfer (it inherits a payable `receive()`) if the reserve runs low.
-    seed = float(os.environ.get("REACTIVE_SEED", "0.05"))
+    seed = float(os.environ.get("REACTIVE_SEED", "0.12"))
     reactive = step(
         state,
         "reactive",
@@ -252,16 +264,13 @@ def cmd_contracts():
             reactive,
             weth,
             usdc,
-            value=int(float(os.environ.get("GUARD_SEED", "0.0004")) * E18),
+            alpha,
+            value=int(float(os.environ.get("GUARD_SEED", "0.00015")) * E18),
         )[0],
     )
 
-    # 6. Point the guard at the venue it will sell into.
-    if "guard_pool" not in state:
-        tx = cast_send("base", guard, "setPool(address)", alpha)
-        state["guard_pool"] = tx
-        save_state(state)
-        print(f"[done] guard_pool: {tx}")
+    # The guard was deployed already bound to ALPHA (immutable, pair-checked): there is no owner call
+    # that can repoint the address allowed to spend escrowed funds.
 
     # 7. Point the reactive contract at the guard and the execution venue.
     if "destination" not in state:
@@ -311,8 +320,9 @@ def cmd_liquidity():
 
 def cmd_rule():
     state = load_state()
-    position = 2 * E18
-    stop_price = 2_400 * E18
+    position = int(float(os.environ.get("RULE_WETH", "2")) * E18)
+    stop_price = int(float(os.environ.get("RULE_STOP", "2400")) * E18)
+    slippage_bps = int(os.environ.get("RULE_SLIPPAGE", "150"))
 
     if "position_funded" not in state:
         cast_send("base", state["base_weth"], "mint(address,uint256)", ADDRESS, 10 * E18)
@@ -323,10 +333,53 @@ def cmd_rule():
         print(f"[done] position_funded: {tx}")
 
     if "rule" not in state:
-        tx = cast_send("base", state["guard"], "registerRule(uint256,uint256)", position, stop_price)
+        tx = cast_send(
+            "base", state["guard"], "registerRule(uint256,uint256,uint16)", position, stop_price, slippage_bps
+        )
         state["rule"] = tx
+        state["rule_stop_price"] = stop_price
+        state["rule_slippage_bps"] = slippage_bps
         save_state(state)
-        print(f"[done] rule armed (stop 2,400 USDC/WETH): {tx}")
+        print(f"[done] rule armed (stop {stop_price / E18:,.0f} USDC/WETH, tolerance {slippage_bps} bps): {tx}")
+
+
+def rpc_logs(chain, address, topic0, from_block, to_block, topic1=None):
+    """eth_getLogs on a public RPC, returned as raw entries."""
+    import urllib.request
+
+    params = {"address": address, "topics": [topic0] + ([topic1] if topic1 else []),
+              "fromBlock": hex(from_block), "toBlock": hex(to_block)}
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getLogs", "params": [params]}).encode()
+    request = urllib.request.Request(RPC[chain], data=body,
+                                     headers={"Content-Type": "application/json",
+                                              "User-Agent": "pulseguard-deploy/1.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        payload = json.loads(response.read())
+    if "error" in payload:
+        return []
+    return payload.get("result") or []
+
+
+def topic0(signature):
+    return run("cast", "keccak", signature).stdout.strip()
+
+
+def tx_embeds(reactive_tx, origin_tx):
+    """The Lasna transaction must carry the origin log; a counter alone is not evidence."""
+    import urllib.request
+
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionByHash",
+                       "params": [reactive_tx]}).encode()
+    request = urllib.request.Request(RPC["lasna"], data=body,
+                                     headers={"Content-Type": "application/json",
+                                              "User-Agent": "pulseguard-deploy/1.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        payload = json.loads(response.read())
+    return origin_tx[2:].lower() in ((payload.get("result") or {}).get("input") or "").lower()
+
+
+def latest_block(chain):
+    return dec(run("cast", "block-number", "--rpc-url", RPC[chain]).stdout)
 
 
 def words(raw_hex):
@@ -360,8 +413,8 @@ def wait_mirror(state, timeout=240):
         status = None
         if rules:
             w = words(cast_call("lasna", state["reactive"], "ruleAt(uint256)", 0, json_out=True))
-            if len(w) >= 5:
-                status = w[4]
+            if len(w) >= 7:
+                status = w[5]  # Rule { user, amountWeth, stopPrice, nonce, slippage, status, pendingUntil }
         print(f"  mirror: venues={venues} with reserve={mirrored} rules={rules} status={status}")
         # Only the execution venue has to be mirrored for a decision to be well-founded; the
         # comparison venues are admitted by their own logs as they arrive.
@@ -437,35 +490,88 @@ def _pool_price(state, key):
 
 
 def cmd_control():
-    """Control run: push BETA more than 10% away from ALPHA and prove nothing fires.
+    """Control run: a manipulated second venue must not fire the rule.
 
-    The reactive contract should classify BETA as manipulated (`VenueAnomaly`) and keep quoting the
-    execution venue, so the armed rule stays armed. Then the second venue is bought back to the
-    execution venue's price, so the later trigger cannot be explained by this dump or by a venue that
-    is still out of band: the control is one trade, and the loop that follows starts from two healthy
-    venues.
+    BETA is pushed more than the allowed deviation away from ALPHA *and* below the user's stop, so the
+    comparison is not vacuous: without the anomaly filter the cheapest quote (BETA) would be under the
+    stop and the rule would fire. With the filter, BETA is classified as `VenueAnomaly`, ALPHA stays the
+    reference, and the rule stays armed. BETA is then bought back so the recorded trigger that follows
+    starts from two healthy venues and cannot be explained by this dump.
     """
     state = load_state()
     if not wait_mirror(state):
         raise SystemExit("refusing the control run: the armed rule is not visible on Lasna yet")
-    fires_before = dec(cast_call("lasna", state["reactive"], "fires()"))
-    tx = cast_send("base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
-                   state["base_weth"], int(5 * E18), 0, ADDRESS, deadline())
-    state.setdefault("controls", []).append(tx)
-    save_state(state)
-    print(f"BETA dump (5 mWETH): {tx}")
 
-    time.sleep(6)
+    stop_price = int(state.get("rule_stop_price") or 2_400 * E18)
+    fires_before = dec(cast_call("lasna", state["reactive"], "fires()"))
+    alpha_before = _pool_price(state, "alpha_pool")
+
+    tx = cast_send(
+        "base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+        state["base_weth"], int(float(os.environ.get("CONTROL_WETH", "5")) * E18), 0, ADDRESS, deadline(),
+    )
+    state.setdefault("controls", []).append({"step": "beta dump", "tx": tx})
+    save_state(state)
+    time.sleep(8)
+
+    beta_after = _pool_price(state, "beta_pool")
     fires_after = dec(cast_call("lasna", state["reactive"], "fires()"))
-    trigger_price = dec(cast_call("lasna", state["reactive"], "currentTriggerPrice()"))
-    print(f"fires before={fires_before} after={fires_after}  (must be equal)")
-    print(f"trigger price still quoting the execution venue: {trigger_price / 1e18:,.2f} USDC/WETH")
+    deviation_bps = abs(beta_after - alpha_before) * 10_000 // alpha_before if alpha_before else 0
+    filtered = (deviation_bps > 1_000) and (beta_after < stop_price)
+
+    print(f"BETA dump: {tx}")
+    print(f"  ALPHA {alpha_before / E18:,.2f}   BETA {beta_after / E18:,.2f}   stop {stop_price / E18:,.0f}")
+    print(f"  deviation {deviation_bps / 100:.2f}%  below stop: {beta_after < stop_price}")
+    print(f"  fires before={fires_before} after={fires_after} (must be equal)")
+    if not filtered:
+        raise SystemExit("control is not discriminating: BETA is neither out of band nor below the stop")
+
+    control = {
+        "step": "beta dump",
+        "tx": tx,
+        "alphaPrice": alpha_before,
+        "betaPrice": beta_after,
+        "stopPrice": stop_price,
+        "deviationBps": deviation_bps,
+        "firesBefore": fires_before,
+        "firesAfter": fires_after,
+        "resolved": "no callback",
+    }
+    state.setdefault("controlRuns", []).append(control)
 
     _restore_beta(state)
 
-    print(f"BETA now quotes {_pool_price(state, 'beta_pool') / 1e18:,.2f} vs ALPHA {_pool_price(state, 'alpha_pool') / 1e18:,.2f}")
+    # The proof the filter ran is the reactive contract's own VenueAnomaly event about BETA, inside the
+    # Lasna transaction that consumed the dump. Save it instead of inferring the filter from a counter.
+    anomaly_topic = topic0("VenueAnomaly(address,uint256,uint256)")
+    head = latest_block("lasna")
+    entries = rpc_logs("lasna", state["reactive"], anomaly_topic, max(1, head - 120), head,
+                       topic1="0x" + state["beta_pool"][2:].rjust(64, "0").lower())
+    anomaly = None
+    for entry in reversed(entries):
+        # Only the Lasna transaction that consumed *this* control trade counts as its evidence.
+        if entry["transactionHash"].lower() and tx_embeds(entry["transactionHash"], tx):
+            words_ = words(entry["data"])
+            anomaly = {"tx": entry["transactionHash"], "block": int(entry["blockNumber"], 16),
+                       "price": words_[0] if words_ else 0,
+                       "referencePrice": words_[1] if len(words_) > 1 else 0,
+                       "originTx": tx}
+            break
+    if anomaly is None:
+        raise SystemExit("control failed: no VenueAnomaly on Lasna was produced by this control trade")
+    print(f"  VenueAnomaly on Lasna: {anomaly['tx']} (BETA {anomaly['price'] / E18:,.2f} vs ALPHA "
+          f"{anomaly['referencePrice'] / E18:,.2f})")
+
+    beta_restored = _pool_price(state, "beta_pool")
     fires_final = dec(cast_call("lasna", state["reactive"], "fires()"))
+    print(f"BETA restored to {beta_restored / E18:,.2f} vs ALPHA {_pool_price(state, 'alpha_pool') / E18:,.2f}")
     print(f"fires after the round trip: {fires_final} (must still be {fires_before})")
+    if fires_final != fires_before:
+        raise SystemExit("the control run fired something: the anomaly filter is not holding")
+    control["betaRestored"] = beta_restored
+    control["firesFinal"] = fires_final
+    control["anomaly"] = anomaly
+    save_state(state)
 
 
 def _restore_beta(state):
@@ -508,7 +614,7 @@ def _restore_beta(state):
         cast_send("base", state["base_weth"], "approve(address,uint256)", state["beta_pool"], 2**256 - 1)
         tx = cast_send("base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
                        token, amount, 0, ADDRESS, deadline())
-        state.setdefault("controls", []).append(tx)
+        state.setdefault("controls", []).append({"step": "beta rebalance", "tx": tx})
         save_state(state)
         print(f"BETA rebalance with {amount:,} {label}: {tx}")
         time.sleep(6)
@@ -542,6 +648,8 @@ def cmd_status():
         print("\n--- guard (Base Sepolia) ---")
         print("rule          ", cast_call("base", state["guard"], "ruleOf(address)", ADDRESS))
         print("escrow        ", cast_call("base", state["guard"], "balance(address)", ADDRESS))
+        print("spot          ", f"{dec(cast_call('base', state['guard'], 'venueSpotPrice()')) / E18:,.2f} USDC/WETH")
+        print("active rules  ", dec(cast_call("base", state["guard"], "activeRules()")))
 
 
 COMMANDS = {

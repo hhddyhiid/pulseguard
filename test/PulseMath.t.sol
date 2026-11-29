@@ -55,12 +55,19 @@ contract PulseMathTest is Test {
         assertLt(b, a * 2);
     }
 
-    function testFuzz_amountOut_neverDrainsReserve(uint128 amountIn, uint64 rin, uint64 rout) public pure {
+    /// @dev Every input the library accepts stays inside the reserve it sells into, at any size.
+    function testFuzz_amountOut_neverDrainsReserve(uint96 amountIn, uint64 rin, uint64 rout) public pure {
         uint256 inAmount = uint256(amountIn) + 1;
         uint256 reserveIn = uint256(rin) + 1e6;
         uint256 reserveOut = uint256(rout) + 1e6;
         uint256 out = PulseMath.amountOut(inAmount, reserveIn, reserveOut, 30);
         assertLt(out, reserveOut);
+    }
+
+    /// @dev The input is bounded, so no intermediate product can overflow: the library refuses instead.
+    function test_amountOut_revertsOnInputAboveTheReserveCeiling() public {
+        vm.expectRevert(PulseMath.ReserveTooLarge.selector);
+        this.outOf(PulseMath.MAX_RESERVE + 1, 40e18, 100_000e6, 30);
     }
 
     function test_applySlippage() public pure {

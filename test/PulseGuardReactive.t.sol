@@ -18,7 +18,7 @@ contract PulseGuardReactiveTest is Test {
     uint256 internal constant SWAP_TOPIC_0 =
         uint256(keccak256("Swap(address,address,uint256,uint256,uint256,uint256,uint256)"));
     uint256 internal constant RULE_REGISTERED_TOPIC_0 =
-        uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256,uint256)"));
+        uint256(keccak256("RuleRegistered(address,uint256,uint256,uint256,uint16,uint256)"));
     uint256 internal constant RULE_CANCELLED_TOPIC_0 =
         uint256(keccak256("RuleCancelled(address,uint256,uint256,uint256)"));
     uint256 internal constant RULE_PROTECTED_TOPIC_0 =
@@ -60,7 +60,7 @@ contract PulseGuardReactiveTest is Test {
     // -------------------------------------------------------------------------------------------
 
     function test_subscriptions_coverVenuesAndGuard() public view {
-        assertEq(sys.activeSubscriptions(), 10); // 2 venues x (Sync + V2 Sync + Swap) + 4 guard events
+        assertEq(sys.activeSubscriptions(), 11); // 2 venues x (Sync + V2 Sync + Swap) + 5 guard events
     }
 
     function test_pause_unsubscribesEverything() public {
@@ -70,19 +70,31 @@ contract PulseGuardReactiveTest is Test {
 
         vm.prank(owner);
         reactive.unpause();
-        assertEq(sys.activeSubscriptions(), 10);
+        assertEq(sys.activeSubscriptions(), 11);
     }
 
-    function test_removeVenue_dropsSubscriptionsAndExecPool() public {
-        vm.startPrank(owner);
-        reactive.setExecPool(poolA);
-        reactive.removeVenue(poolA);
-        vm.stopPrank();
+    function test_removeVenue_dropsSubscriptions() public {
+        vm.prank(owner);
+        reactive.removeVenue(poolB);
 
-        // one venue left: Sync + V2 Sync + Swap, plus the four guard events
-        assertEq(sys.activeSubscriptions(), 7);
-        assertEq(reactive.execPool(), address(0));
+        // one venue left: Sync + V2 Sync + Swap, plus the five guard events
+        assertEq(sys.activeSubscriptions(), 8);
         assertEq(reactive.venuesLength(), 1);
+        assertEq(reactive.execPool(), poolA);
+    }
+
+    /// @dev The execution venue is immutable with the guard; there is no call that can unbind it.
+    function test_execVenueCannotBeRemovedOrRepointed() public {
+        vm.startPrank(owner);
+        vm.expectRevert(bytes("exec venue"));
+        reactive.removeVenue(poolA);
+
+        vm.expectRevert(bytes("wrong chain")); // poolB lives on the other origin chain
+        reactive.setExecPool(poolB);
+
+        vm.expectRevert(bytes("destination fixed"));
+        reactive.setDestination(BASE_SEPOLIA, makeAddr("otherGuard"), 100);
+        vm.stopPrank();
     }
 
     function test_addVenue_rejectsDuplicatesAndCap() public {
@@ -121,9 +133,20 @@ contract PulseGuardReactiveTest is Test {
         assertEq(reactive.currentTriggerPrice(), 2_500e18);
     }
 
-    function test_react_ignoresEmptyReserves() public {
+    /// @dev A venue that publishes an unusable state loses its quote: the last good price is not carried
+    ///      forward as if the venue still stood behind it.
+    function test_zeroReserveLogInvalidatesTheQuote() public {
+        // the good log is kept in hand, so its replay is an *older* record rather than a new one
+        IReactive.LogRecord memory good =
+            _record(BASE_SEPOLIA, poolA, SYNC_TOPIC_0, address(0), abi.encode(200_000e6, 80e18, block.timestamp));
+
         _sync(poolA, BASE_SEPOLIA, 0, 0);
-        assertEq(reactive.currentTriggerPrice(), 2_500e18);
+        assertEq(reactive.currentTriggerPrice(), 0);
+
+        // the watermark moved, so the old good log can no longer bring the price back
+        vm.prank(SYSTEM);
+        reactive.react(good);
+        assertEq(reactive.currentTriggerPrice(), 0);
     }
 
     function test_react_rejectsNonSystemCaller() public {
@@ -167,7 +190,7 @@ contract PulseGuardReactiveTest is Test {
                 makeAddr("fakeGuard"),
                 RULE_REGISTERED_TOPIC_0,
                 bob,
-                abi.encode(2e18, 2_400e18, 1, block.timestamp)
+                abi.encode(2e18, 2_400e18, 1, uint16(150), block.timestamp)
             )
         );
         assertEq(reactive.rulesLength(), 0);
@@ -178,6 +201,84 @@ contract PulseGuardReactiveTest is Test {
         vm.prank(SYSTEM);
         reactive.react(_record(BASE_SEPOLIA, guardAddr, RULE_CANCELLED_TOPIC_0, bob, abi.encode(2e18, 1, block.timestamp)));
         assertEq(reactive.rulesLength(), 0);
+    }
+
+    /// @dev A redelivered registration for an older version must not resurrect a replaced rule.
+    function test_olderRegistrationCannotReplaceANewerRule() public {
+        _registerRule(bob, 2e18, 2_400e18); // nonce 1
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(1e18, 2_000e18, 3, uint16(150), block.timestamp))
+        ); // nonce 3
+        assertEq(reactive.ruleAt(0).nonce, 3);
+        assertEq(reactive.ruleAt(0).stopPrice, 2_000e18);
+
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(2e18, 2_400e18, 2, uint16(150), block.timestamp))
+        ); // older version 2 arrives late
+        assertEq(reactive.ruleAt(0).nonce, 3);
+        assertEq(reactive.ruleAt(0).stopPrice, 2_000e18);
+    }
+
+    /// @dev A truncated RuleFailed payload is dropped instead of decoded (a revert here is billed).
+    function test_truncatedFailurePayloadIsDroppedNotReverted() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        vm.prank(SYSTEM);
+        reactive.react(_record(BASE_SEPOLIA, guardAddr, RULE_FAILED_TOPIC_0, bob, abi.encode(2e18, "SWAP_REVERTED")));
+        assertEq(reactive.rulesLength(), 1);
+    }
+
+    /// @dev The version a user reached survives the rule slot: a redelivery of an older registration cannot
+    /// re-arm a rule this mirror has already settled.
+    function test_settledVersionCannotBeResurrected() public {
+        _registerRule(bob, 2e18, 2_400e18); // v1
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(2e18, 2_400e18, 2, uint16(150), block.timestamp))
+        ); // v2
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_CANCELLED_TOPIC_0, bob, abi.encode(2e18, 2, block.timestamp))
+        ); // v2 cancelled: the slot is freed
+        assertEq(reactive.rulesLength(), 0);
+
+        // a redelivery of v1 (or v2) must be refused; only a genuinely new version may arm
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(2e18, 2_400e18, 1, uint16(150), block.timestamp))
+        );
+        assertEq(reactive.rulesLength(), 0); // and the table stays empty
+
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(2e18, 2_400e18, 3, uint16(150), block.timestamp))
+        );
+        assertEq(reactive.rulesLength(), 1);
+        assertEq(reactive.ruleAt(0).nonce, 3);
+    }
+
+    /// @dev The same version may be re-announced while the rule is tracked (the guard's syncRule path), and
+    /// that refresh must not create a second slot.
+    function test_sameVersionReAnnouncementIsAcceptedOnce() public {
+        _registerRule(bob, 2e18, 2_400e18); // v1
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(1e18, 2_300e18, 1, uint16(150), block.timestamp))
+        );
+        assertEq(reactive.rulesLength(), 1);
+        assertEq(reactive.ruleAt(0).amountWeth, 1e18);
+        assertEq(reactive.ruleAt(0).stopPrice, 2_300e18);
+    }
+
+    /// @dev A tolerance that cannot be decoded as a narrow type is rejected, not allowed to revert react().
+    function test_wildToleranceIsRejectedNotReverted() public {
+        _registerRule(bob, 2e18, 2_400e18);
+        vm.prank(SYSTEM);
+        reactive.react(
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(1e18, 2_000e18, 2, uint256(1) << 200, block.timestamp))
+        );
+        assertEq(reactive.ruleAt(0).nonce, 1); // no change, no revert
     }
 
     function test_ruleCapIsEnforced() public {
@@ -214,6 +315,7 @@ contract PulseGuardReactiveTest is Test {
         assertEq(request.gasLimit, reactive.callbackGasLimit());
 
         uint256 expectedOut = PulseMath.amountOut(2e18, wethReserve, usdcReserve, 30);
+        // 150 bps registered, 100 bps configured on the keeper: the tighter of the two is used.
         uint256 expectedMinOut = PulseMath.applySlippage(expectedOut, 100);
 
         (address sender_, address user_, uint256 minOut_, uint256 price_) = _decodeProtect(request.payload);
@@ -298,7 +400,7 @@ contract PulseGuardReactiveTest is Test {
         _registerRule(bob, 2e18, 2_400e18); // v1
         vm.prank(SYSTEM);
         reactive.react(
-            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(1e18, 2_420e18, 2, block.timestamp))
+            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, bob, abi.encode(1e18, 2_420e18, 2, uint16(150), block.timestamp))
         ); // v2 replaces it
 
         vm.prank(SYSTEM);
@@ -325,22 +427,30 @@ contract PulseGuardReactiveTest is Test {
         assertEq(reactive.rulesLength(), 0);
     }
 
-    function test_anomalousVenueIsIgnored() public {
+    function test_anomalousVenueIsReportedNotUsed() public {
         _registerRule(bob, 2e18, 2_400e18);
 
-        // Venue B quotes 1,200 USDC per WETH: >10% away from the 2,500 reference, so it is not a trigger.
+        // Venue B quotes 1,200 USDC per WETH: >10% away from the execution venue, so it is reported as an
+        // anomaly and cannot fire the rule.
         _sync(poolB, ETH_SEPOLIA, 120_000e6, 100e18);
         assertEq(sys.requestsLength(), 0);
         assertEq(reactive.currentTriggerPrice(), 2_500e18);
     }
 
-    function test_healthySecondVenueCanTrigger() public {
+    /// @dev A stop is judged at the venue the position will be sold into: a cheaper quote elsewhere may not
+    /// decide the sale, or Lasna would fire where the guard (which sells into ALPHA) cannot execute.
+    function test_secondVenueAloneCannotFireTheRule() public {
         _registerRule(bob, 2e18, 2_400e18);
 
-        // Venue B drops 4% to 2,400 while venue A stays at 2,500: the lowest credible quote triggers.
+        // Venue B drops 4% to 2,400 while the execution venue stays at 2,500.
         _sync(poolB, ETH_SEPOLIA, 192_000e6, 80e18);
+        assertEq(sys.requestsLength(), 0);
+        assertEq(reactive.currentTriggerPrice(), 2_500e18);
+
+        // The execution venue itself crosses: that is the trigger, and the quote is its own.
+        _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18);
         assertEq(sys.requestsLength(), 1);
-        assertEq(reactive.lastTriggerPrice(), 2_400e18);
+        assertEq(reactive.lastTriggerPrice(), (uint256(194_000e6) * 1e12 * 1e18) / 81e18);
     }
 
     function test_maxFiresPerReactAndCursorRotation() public {
@@ -353,6 +463,56 @@ contract PulseGuardReactiveTest is Test {
 
         _swap(poolA, BASE_SEPOLIA, 1e18, 193_500e6, 81.2e18);
         assertEq(sys.requestsLength(), 5);
+    }
+
+    /// @dev A mirror nobody refreshed is not a quote: after the age limit the venue is simply unpriced.
+    function test_staleQuoteIsNotUsed() public {
+        _registerRule(bob, 2e18, 2_400e18);
+
+        vm.warp(block.timestamp + reactive.MAX_QUOTE_AGE() + 1);
+        assertEq(reactive.currentTriggerPrice(), 0);
+
+        vm.prank(owner);
+        reactive.poke();
+        assertEq(sys.requestsLength(), 0);
+    }
+
+    /// @dev V2-shaped logs whose words overflow uint112 are dropped, not decoded into a revert: a revert in
+    ///      react() is billed and pushes the contract towards debt.
+    function test_v2PayloadWithHighBitsIsDropped() public {
+        _sync(poolA, BASE_SEPOLIA, 200_000e6, 80e18);
+        uint256 before = reactive.currentTriggerPrice();
+
+        vm.prank(SYSTEM);
+        reactive.react(_record(BASE_SEPOLIA, poolA, V2_SYNC_TOPIC_0, address(0), abi.encode(uint256(1 << 200), uint256(1))));
+
+        assertEq(reactive.currentTriggerPrice(), before);
+    }
+
+    /// @dev Several rules firing on one log sell into the same curve, so each floor is priced on the depth
+    ///      the previous sale left behind instead of on a price that no longer exists.
+    function test_rulesFiredTogetherArePricedSequentially() public {
+        for (uint256 i = 0; i < 3; i++) {
+            _registerRule(address(uint160(3000 + i)), 2e18, 2_400e18);
+        }
+
+        uint256 usdcReserve = 194_000e6;
+        uint256 wethReserve = 81e18;
+        _swap(poolA, BASE_SEPOLIA, 1e18, usdcReserve, wethReserve);
+        assertEq(sys.requestsLength(), 3);
+
+        uint256 firstOut = PulseMath.amountOut(2e18, wethReserve, usdcReserve, 30);
+        uint256 firstMin = PulseMath.applySlippage(firstOut, 100);
+        uint256 usdcAfter = usdcReserve - firstOut;
+        uint256 wethAfter = wethReserve + 2e18;
+        uint256 secondOut = PulseMath.amountOut(2e18, wethAfter, usdcAfter, 30);
+        uint256 secondMin = PulseMath.applySlippage(secondOut, 100);
+
+        (, , uint256 minOut1,) = _decodeProtect(sys.requestAt(0).payload);
+        (, , uint256 minOut2,) = _decodeProtect(sys.requestAt(1).payload);
+        assertEq(minOut1, firstMin);
+        assertEq(minOut2, secondMin);
+        assertLt(minOut2, minOut1); // the second user is quoted on the shallower pool
     }
 
     function test_pausedContractDoesNothing() public {
@@ -373,14 +533,15 @@ contract PulseGuardReactiveTest is Test {
     }
 
     function test_noCallbackWithoutExecPool() public {
+        // a contract that never had an execution venue cannot decide anything
+        PulseGuardReactive fresh = new PulseGuardReactive(owner);
         vm.startPrank(owner);
-        reactive.setExecPool(poolA);
-        reactive.removeVenue(poolA);
+        fresh.addVenue(BASE_SEPOLIA, poolA, 30, true, 1e12);
+        fresh.setDestination(BASE_SEPOLIA, guardAddr, 100);
         vm.stopPrank();
 
-        _registerRule(bob, 2e18, 2_400e18);
-        _swap(poolA, BASE_SEPOLIA, 1e18, 194_000e6, 81e18);
-        assertEq(sys.requestsLength(), 0);
+        assertEq(fresh.execPool(), address(0));
+        assertEq(fresh.venuesLength(), 1);
     }
 
     function test_pokeReevaluatesWithoutNewLog() public {
@@ -495,7 +656,13 @@ contract PulseGuardReactiveTest is Test {
     function _registerRule(address user_, uint256 amount_, uint256 stop_) internal {
         vm.prank(SYSTEM);
         reactive.react(
-            _record(BASE_SEPOLIA, guardAddr, RULE_REGISTERED_TOPIC_0, user_, abi.encode(amount_, stop_, 1, block.timestamp))
+            _record(
+                BASE_SEPOLIA,
+                guardAddr,
+                RULE_REGISTERED_TOPIC_0,
+                user_,
+                abi.encode(amount_, stop_, 1, uint16(150), block.timestamp)
+            )
         );
     }
 

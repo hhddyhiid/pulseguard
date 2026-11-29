@@ -139,6 +139,9 @@ contract PulsePool is IPulsePool {
 
         reserve0 += amount0;
         reserve1 += amount1;
+        // The trading path bounds the input reserve; liquidity has to respect the same ceiling or it can
+        // push the pool into a state where a later swap reverts on arithmetic it cannot influence.
+        if (reserve0 > PulseMath.MAX_RESERVE || reserve1 > PulseMath.MAX_RESERVE) revert ReserveTooLarge();
 
         emit LiquidityAdded(msg.sender, amount0, amount1, shares_, reserve0, reserve1);
         emit Sync(reserve0, reserve1, block.timestamp);

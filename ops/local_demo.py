@@ -17,6 +17,8 @@ same `minOut` arithmetic. This is how the wiring was validated before spending a
 """
 
 import json
+import os
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -24,8 +26,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEM = "0x8888888888888888888888888888888888888888"
 PROXY = "0x476F44b11F5C942c58f4c8E3d0300E5710743585"  # the Base Sepolia callback proxy
-RPC = "http://127.0.0.1:8699"
-ANVIL_PORT = 8699
+def _free_port():
+    """Any free local port: two demos (or two reviewers) can run at the same time."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
+
+
+ANVIL_PORT = int(os.environ.get("ANVIL_PORT") or _free_port())
+RPC = f"http://127.0.0.1:{ANVIL_PORT}"
 DEPLOYER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 TRADER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -51,10 +62,12 @@ def deploy(contract, *args, key=DEPLOYER_KEY, value=None):
     path = contract if contract.startswith(("test/", "src/")) else f"src/{contract}"
     cmd = ["forge", "create", "--rpc-url", RPC, "--private-key", key, "--broadcast", "--json",
            f"{path}.sol:{contract.split('/')[-1]}"]
-    if args:
-        cmd += ["--constructor-args", *[str(a) for a in args]]
+    # `--value` goes *before* the variadic `--constructor-args`: older forge versions read everything
+    # after that flag as constructor arguments and fail with "expected 1 but got 3".
     if value:
         cmd += ["--value", str(value)]
+    if args:
+        cmd += ["--constructor-args", *[str(a) for a in args]]
     payload = parse(sh(*cmd))
     return payload.get("deployedTo") or payload.get("contractAddress")
 
@@ -62,7 +75,14 @@ def deploy(contract, *args, key=DEPLOYER_KEY, value=None):
 def send(to, sig, *args, key=DEPLOYER_KEY, frm=None, check=True):
     cmd = ["cast", "send", to, sig, *[str(a) for a in args], "--rpc-url", RPC, "--json"]
     cmd += (["--from", frm, "--unlocked"] if frm else ["--private-key", key])
-    return parse(sh(*cmd, check=check)).get("transactionHash")
+    payload = parse(sh(*cmd, check=check))
+    # a reverted transaction still exits 0 and still has a hash: read its status, never assume success
+    status = payload.get("status")
+    if status not in (None, "0x1", 1, True):
+        reason = sh("cast", "call", to, sig, *[str(a) for a in args], "--rpc-url", RPC,
+                    "--from", frm or DEPLOYER, check=False)
+        raise SystemExit(f"{sig} reverted on-chain ({status}): {reason}")
+    return payload.get("transactionHash")
 
 
 def call(to, sig, *args):
@@ -93,12 +113,77 @@ def word(value):
 
 
 def topic(signature):
+    """topic0 as an int (for log records sent to react()) ..."""
     return int(sh("cast", "keccak", signature), 16)
+
+
+def topic_hex(signature):
+    """... and as the 0x-prefixed string a receipt carries."""
+    return "0x%064x" % topic(signature)
 
 
 def fire(reactive, chain, origin, topic0, topic1, data):
     return send(SYSTEM, "fire(address,uint256,address,uint256,uint256,bytes,uint256)",
                 reactive, chain, origin, topic0, topic1, data, 0)
+
+
+def _token0_is(pool, token):
+    return sh("cast", "call", pool, "token0()", "--rpc-url", RPC)[-40:].lower() == token[-40:].lower()
+
+
+def _price(pool, weth, usdc):
+    """The pool's own spot price in mUSDC per mWETH, 1e18 scaled."""
+    r0, r1 = words(call(pool, "getReserves()"))[:2]
+    if _token0_is(pool, weth):
+        weth_reserve, usdc_reserve = r0, r1
+    else:
+        weth_reserve, usdc_reserve = r1, r0
+    if weth_reserve == 0:
+        return 0.0
+    return usdc_reserve * 10**12 * 10**18 / weth_reserve / 1e18
+
+
+def _publish_swap(reactive, pool, token_in, before, after, chain=CHAIN, sender=None):
+    """Emit the exact Swap log the pool emitted, as the network would deliver it to react()."""
+    r0_before, r1_before = before
+    r0_after, r1_after = after
+    if _token0_is(pool, token_in):
+        amount_in, amount_out = r0_after - r0_before, r1_before - r1_after
+    else:
+        amount_in, amount_out = r1_after - r1_before, r0_before - r0_after
+    payload = "0x" + word(amount_in) + word(amount_out) + word(r0_after) + word(r1_after) + word(int(time.time()))
+    return fire(reactive, chain, pool, topic("Swap(address,address,uint256,uint256,uint256,uint256,uint256)"),
+                int(sender or TRADER, 16), payload)
+
+
+def _rebalance(reactive, pool, reference, weth, usdc, deadline):
+    """Trade `pool` back to `reference`'s price, publishing each swap the way the network would."""
+    from math import isqrt
+
+    for _ in range(4):
+        target = _price(reference, weth, usdc)
+        current = _price(pool, weth, usdc)
+        if not target or not current or abs(current - target) / target < 0.01:
+            return
+        r0, r1 = words(call(pool, "getReserves()"))[:2]
+        ref0, ref1 = words(call(reference, "getReserves()"))[:2]
+        if not r0 or not r1 or not ref1:
+            return
+        ratio = ref0 * 10**18 // ref1  # raw USDC per raw WETH
+        target_usdc = isqrt(r0 * r1 * ratio // 10**18)
+        if target_usdc > r0:
+            delta = min(target_usdc - r0, one(usdc, "balanceOf(address)", DEPLOYER) // 4)
+            token_in, amount_in = usdc, delta
+        else:
+            delta = r0 - target_usdc
+            token_in, amount_in = weth, min(max(1, delta * r1 // (r0 + delta) + 1),
+                                            one(weth, "balanceOf(address)", DEPLOYER) // 4)
+        if amount_in <= 0:
+            return
+        before = (r0, r1)
+        send(pool, "swapExactIn(address,uint256,uint256,address,uint256)", token_in, amount_in, 0, DEPLOYER, deadline)
+        after = words(call(pool, "getReserves()"))[:2]
+        _publish_swap(reactive, pool, token_in, before, after, sender=DEPLOYER)
 
 
 def main():
@@ -123,14 +208,14 @@ def main():
         alpha = deploy("amm/PulsePool", usdc, weth, 30)
         beta = deploy("amm/PulsePool", usdc, weth, 30)
         reactive = deploy("reactive/PulseGuardReactive", DEPLOYER, value=int(0.1 * 1e18))
-        guard = deploy("guard/PositionGuard", PROXY, reactive, weth, usdc, value=int(0.01 * 1e18))
+        guard = deploy("guard/PositionGuard", PROXY, reactive, weth, usdc, alpha, value=int(0.01 * 1e18))
         print(f"PulseGuardReactive {reactive}")
         print(f"PositionGuard      {guard}")
         print(f"ALPHA pool         {alpha}")
         print(f"BETA pool          {beta}\n")
 
         # --- wiring ------------------------------------------------------------------------------
-        deadline = int(time.time()) + 3600
+        deadline = int(time.time()) + 1800  # well inside the pool's one-hour ceiling
         send(usdc, "mint(address,uint256)", DEPLOYER, 1_000_000 * 10**6)
         send(weth, "mint(address,uint256)", DEPLOYER, 400 * 10**18)
         send(weth, "mint(address,uint256)", TRADER, 20 * 10**18)
@@ -139,13 +224,13 @@ def main():
             send(token, "approve(address,uint256)", beta, 2**256 - 1)
         send(alpha, "addLiquidity(uint256,uint256,uint256,uint256)", 200_000 * 10**6, 80 * 10**18, 0, deadline)
         send(beta, "addLiquidity(uint256,uint256,uint256,uint256)", 200_000 * 10**6, 80 * 10**18, 0, deadline)
-        send(weth, "approve(address,uint256)", alpha, 2**256 - 1, key=TRADER_KEY)
+        for pool_addr in (alpha, beta):
+            send(weth, "approve(address,uint256)", pool_addr, 2**256 - 1, key=TRADER_KEY)
 
         send(reactive, "addVenue(uint256,address,uint16,bool,uint256)", CHAIN, alpha, 30, "true", 10**12)
         send(reactive, "addVenue(uint256,address,uint16,bool,uint256)", CHAIN, beta, 30, "true", 10**12)
         send(reactive, "setDestination(uint256,address,uint16)", CHAIN, guard, 100)
         send(reactive, "setExecPool(address)", alpha)
-        send(guard, "setPool(address)", alpha)
 
         # the mirror is fed by logs only, so publish both venues' reserves the way the network would
         sync_topic = topic("Sync(uint256,uint256,uint256)")
@@ -157,30 +242,50 @@ def main():
         # --- arm the stop ------------------------------------------------------------------------
         send(weth, "approve(address,uint256)", guard, POSITION * 10**18)
         send(guard, "fund(uint256)", POSITION * 10**18)
-        rule_tx = send(guard, "registerRule(uint256,uint256)", POSITION * 10**18, STOP * 10**18)
-        fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256,uint256)"), int(DEPLOYER, 16),
-             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(int(time.time())))
+        rule_tx = send(guard, "registerRule(uint256,uint256,uint16)", POSITION * 10**18, STOP * 10**18, 150)
+        fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256,uint16,uint256)"),
+             int(DEPLOYER, 16),
+             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(150) + word(int(time.time())))
         print(f"rule armed at {STOP:,} USDC/WETH      tx {rule_tx}")
         print(f"mirrored rules            {one(reactive, 'rulesLength()')}")
         print(f"live price                {one(reactive, 'currentTriggerPrice()') / 1e18:,.2f} USDC/WETH")
-        usdc_before = one(usdc, "balanceOf(address)", DEPLOYER)
         print()
+
+        # --- 0. control: a manipulated second venue must not fire --------------------------------
+        beta_before = words(call(beta, "getReserves()"))[:2]
+        send(beta, "swapExactIn(address,uint256,uint256,address,uint256)",
+             weth, 5 * 10**18, 0, TRADER, deadline, key=TRADER_KEY)
+        beta_after = words(call(beta, "getReserves()"))[:2]
+        _publish_swap(reactive, beta, weth, beta_before, beta_after)
+        beta_price = _price(beta, weth, usdc)
+        alpha_price = _price(alpha, weth, usdc)
+        deviation = abs(beta_price - alpha_price) / alpha_price * 100
+        print(f"control: BETA dumped 5 mWETH → {beta_price:,.2f} vs ALPHA {alpha_price:,.2f} "
+              f"({deviation:.1f}% off, under the {STOP:,} stop)")
+        print(f"        rule still armed: fires={one(reactive, 'fires()')} "
+              f"requests={one(SYSTEM, 'requestsLength()')} (both must be 0)")
+        if one(reactive, "fires()") != 0 or one(SYSTEM, "requestsLength()") != 0:
+            raise SystemExit("control failed: a manipulated venue fired the rule")
+        _rebalance(reactive, beta, alpha, weth, usdc, deadline)
+        print(f"        BETA bought back to {_price(beta, weth, usdc):,.2f} so the trigger starts from two "
+              f"healthy venues")
 
         # --- 1. the trade that moves the price ---------------------------------------------------
         r0_before, r1_before = words(call(alpha, "getReserves()"))[:2]
         swap_tx = send(alpha, "swapExactIn(address,uint256,uint256,address,uint256)",
                        weth, 3 * 10**18, 0, TRADER, deadline, key=TRADER_KEY)
         r0_after, r1_after = words(call(alpha, "getReserves()"))[:2]
-        swap_topic = topic("Swap(address,address,uint256,uint256,uint256,uint256,uint256)")
-        # the exact payload the pool emitted: (amountIn, amountOut, reserve0, reserve1, timestamp)
-        swap_data = "0x" + word(r1_after - r1_before) + word(r0_before - r0_after) \
-            + word(r0_after) + word(r1_after) + word(int(time.time()))
         print(f"origin swap        tx {swap_tx}  (3 mWETH into ALPHA)")
         print(f"                   ALPHA {r0_before / 1e6:,.2f} / {r1_before / 1e18:,.2f} → "
               f"{r0_after / 1e6:,.2f} / {r1_after / 1e18:,.2f}")
 
         # --- 2. the network delivers the log -----------------------------------------------------
-        fire_tx = fire(reactive, CHAIN, alpha, swap_topic, int(TRADER, 16), swap_data)
+        # the log the pool actually emitted is forwarded verbatim (data and topics), as the relay does
+        swap_receipt = json.loads(sh("cast", "receipt", swap_tx, "--rpc-url", RPC, "--json"))
+        swap_topic_hex = topic_hex("Swap(address,address,uint256,uint256,uint256,uint256,uint256)")
+        swap_log = next(entry for entry in swap_receipt["logs"] if entry["topics"][0] == swap_topic_hex)
+        fire_tx = fire(reactive, CHAIN, alpha, int(swap_log["topics"][0], 16),
+                       int(swap_log["topics"][1], 16), swap_log["data"])
         print(f"react()            tx {fire_tx}")
         print(f"live price         {one(reactive, 'currentTriggerPrice()') / 1e18:,.2f} USDC/WETH")
         print(f"protections fired  {one(reactive, 'fires()')}")
@@ -197,23 +302,54 @@ def main():
         sh("cast", "rpc", "anvil_impersonateAccount", PROXY, "--rpc-url", RPC)
         sh("cast", "rpc", "anvil_setBalance", PROXY, hex(10**18), "--rpc-url", RPC)
         nonce = one(SYSTEM, "lastCallbackNonce()")
-        protect_tx = send(guard, "protect(address,address,uint256,uint256,uint256)",
-                          reactive, DEPLOYER, min_out, trigger, nonce, frm=PROXY)
+        decided_at = one(SYSTEM, "lastCallbackDecidedAt()")
+        usdc_before = one(usdc, "balanceOf(address)", DEPLOYER)
+        protect_tx = send(guard, "protect(address,address,uint256,uint256,uint256,uint256)",
+                          reactive, DEPLOYER, min_out, trigger, nonce, decided_at, frm=PROXY)
         print(f"protect()          tx {protect_tx}")
 
-        # the guard reports back; the reactive side settles the rule through the same loop
+        # the guard reports back; the reactive side settles the rule through the same loop. The event is
+        # read from the receipt of the protection itself, not re-typed by this script.
         protected_topic = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
+        protected_topic_hex = topic_hex("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
+        receipt = json.loads(sh("cast", "receipt", protect_tx, "--rpc-url", RPC, "--json"))
+        logs = [entry for entry in receipt["logs"] if entry["topics"][0] == protected_topic_hex]
+        if not logs:
+            failed = [entry for entry in receipt["logs"]
+                      if entry["topics"][0] == topic_hex("RuleFailed(address,uint256,string,uint256,uint256)")]
+            reason = ""
+            if failed:
+                words_ = words(failed[0]["data"])
+                body = failed[0]["data"][2:]
+                offset = words_[1] * 2
+                length = int(body[offset:offset + 64], 16)
+                reason = bytes.fromhex(body[offset + 64:offset + 64 + length * 2]).decode()
+            raise SystemExit(f"protect() did not emit RuleProtected - nothing to settle ({reason})")
+        event = logs[0]
+        event_words = words(event["data"])
+        amount_in, amount_out, event_trigger, event_min_out, event_nonce = event_words[:5]
+        fire(reactive, CHAIN, guard, protected_topic, int(event["topics"][1], 16), event["data"])
+
         gained = one(usdc, "balanceOf(address)", DEPLOYER) - usdc_before
-        fire(reactive, CHAIN, guard, protected_topic, int(DEPLOYER, 16),
-             "0x" + word(POSITION * 10**18) + word(gained) + word(trigger) + word(min_out) + word(nonce)
-             + word(int(time.time())))
+        if gained != amount_out:
+            raise SystemExit(f"the owner received {gained} but the event reported {amount_out}")
+        if amount_out < min_out:
+            raise SystemExit(f"fill {amount_out} breached the requested floor {min_out}")
         print()
 
         usdc_after = one(usdc, "balanceOf(address)", DEPLOYER)
         rule = words(call(guard, "ruleOf(address)", DEPLOYER))
         print(f"mUSDC to the owner   +{(usdc_after - usdc_before) / 1e6:,.2f}")
         escrow = one(guard, "balance(address)", DEPLOYER)
-        print(f"escrow left          {escrow / 1e18:,.2f} mWETH · rule active={bool(rule[3])} · executed={bool(rule[4])}")
+        active, executed, attempts = bool(rule[5]), bool(rule[6]), rule[4]
+        print(f"escrow left          {escrow / 1e18:,.2f} mWETH · rule active={active} · executed={executed} · "
+              f"refused attempts={attempts}")
+        if active or not executed:
+            raise SystemExit("the rule did not settle as executed")
+        print(f"event               RuleProtected(amountIn {amount_in / 1e18:,.2f}, amountOut {amount_out / 1e6:,.2f}, "
+              f"minOut {event_min_out / 1e6:,.2f}, nonce {event_nonce}) from the receipt")
+        if one(reactive, "rulesLength()") != 0:
+            raise SystemExit("the settled rule did not free its mirror slot")
         print(f"WETH held by guard   {one(weth, 'balanceOf(address)', guard) / 1e18:,.2f}")
         # A settled rule frees its mirror slot, so the table is empty after the protection.
         print(f"mirrored rules left  {one(reactive, 'rulesLength()')}  (0 = the settled rule freed its slot)")

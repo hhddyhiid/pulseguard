@@ -1,0 +1,6 @@
+# Only the recording steps need these; `make verify` / `./verify.sh` (build + tests + local loop) needs
+# none of them.
+#   pip install -r requirements.txt
+pillow>=10.0
+imageio-ffmpeg>=0.4.9
+edge-tts>=6.1        # narration for the demo video

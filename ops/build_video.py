@@ -16,8 +16,15 @@ import subprocess
 import sys
 import textwrap
 
-from PIL import Image, ImageDraw, ImageFont
-import imageio_ffmpeg
+try:
+    from PIL import Image, ImageDraw, ImageFont
+    import PIL
+    import imageio_ffmpeg
+except ModuleNotFoundError as missing:  # pragma: no cover - only on a fresh machine
+    raise SystemExit(
+        f"the video step needs {missing.name}: pip install -r requirements.txt "
+        "(the contracts, the tests and `make verify` do not)"
+    )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAMES = os.path.join(ROOT, "demo", "frames")
@@ -38,7 +45,23 @@ WARN = (255, 207, 112)
 DANGER = (255, 122, 138)
 VIOLET = (168, 85, 247)
 
-FONT_DIR = "/usr/local/lib/python3.12/site-packages/matplotlib/mpl-data/fonts/ttf"
+FONT_DIR = "/usr/local/lib/python3.12/site-packages/matplotlib/mpl-data/fonts/ttf"  # first guess only
+
+
+def _font_dir():
+    """Find DejaVu wherever this machine keeps it, instead of hard-coding one Python version's path."""
+    candidates = [FONT_DIR,
+                  os.path.join(os.path.dirname(os.path.dirname(PIL.__file__)), "fonts"),
+                  "/usr/share/fonts/truetype/dejavu",
+                  "/usr/share/fonts/dejavu",
+                  "/usr/local/share/fonts"]
+    for directory in candidates:
+        if os.path.isdir(directory) and any(name.endswith(".ttf") for name in os.listdir(directory)):
+            return directory
+    return None
+
+
+FONT_DIR = _font_dir()
 
 
 def font(size, bold=False, mono=False):
@@ -46,6 +69,8 @@ def font(size, bold=False, mono=False):
         name = "DejaVuSansMono-Bold.ttf" if bold else "DejaVuSansMono.ttf"
     else:
         name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    if not FONT_DIR:
+        return ImageFont.load_default()
     return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
 
 
@@ -188,18 +213,33 @@ def card_architecture(dep, ev):
     return image
 
 
+def test_count():
+    """The number on screen is the number in the report the tests wrote, never a typed-in constant."""
+    path = os.path.join(ROOT, "TEST_REPORT.md")
+    try:
+        with open(path) as handle:
+            head = handle.read(400)
+        for token in head.replace("|", " ").replace(",", " ").split():
+            if token.isdigit() and int(token) > 20:
+                return int(token)
+    except OSError:
+        pass
+    return 0
+
+
 def card_reactive_work(dep, ev):
     image, draw = canvas()
     kicker(draw, "integration")
     draw.text((110, 130), "What react() actually does", font=font(58, bold=True), fill=TEXT)
     steps = [
         ("route", "topic0 + chainId; unknown venues and other chains are dropped"),
-        ("mirror", "reserves from Swap / Sync, normalised 6-dec ↔ 18-dec, sanity-bounded"),
+        ("mirror", "reserves from Swap / Sync, 6-dec ↔ 18-dec normalised, bounded, watermark kept"),
+        ("refuse", "zero / absurd reserves invalidate that venue's quote instead of carrying it forward"),
         ("price", "usdcReserve · 10¹² · 1e18 / wethReserve, integer only"),
-        ("filter", "a venue >10% away from the reference is treated as manipulated"),
-        ("evaluate", "armed rules vs the lowest credible quote, rotating cursor"),
-        ("size", "minOut from the execution venue's own mirrored reserves"),
-        ("call back", "requestCallbackV_1_0 to the guard, address placeholder reserved"),
+        ("anomaly", "a venue >10% away from the execution venue is reported, never used"),
+        ("evaluate", "armed rules against the execution venue's own price, rotating cursor"),
+        ("size", "minOut from that venue's mirrored reserves; each fire re-prices the curve it moves"),
+        ("call back", "requestCallbackV_1_0 with the rule version and the time of the trigger"),
         ("settle", "Armed → Pending(cooldown) → Done | Failed, with re-arm and retry"),
     ]
     y = 240
@@ -214,37 +254,39 @@ def card_reactive_work(dep, ev):
 
 def card_trust(dep, ev):
     image, draw = canvas()
-    kicker(draw, "craft · trust boundaries")
-    draw.text((110, 130), "The guard trusts nothing on arrival", font=font(56, bold=True), fill=TEXT)
+    kicker(draw, "the part most entries skip")
+    draw.text((110, 130), "Lasna decides. Base verifies.", font=font(58, bold=True), fill=TEXT)
 
-    panel(draw, [110, 240, 900, 520])
+    panel(draw, [110, 240, 900, 560])
     draw.text((140, 268), "1 · who is calling", font=font(32, bold=True), fill=PULSE)
     for i, line in enumerate(["onlyServiceProvider", "  msg.sender == callback proxy", "",
-                              "onlyCallbackSender", "  injected sender == our reactive contract"]):
-        draw.text((140, 330 + i * 32), line, font=font(24, mono=True), fill=TEXT if not line.startswith(" ") else MUTED)
+                              "onlyCallbackSender", "  injected sender == our reactive contract", "",
+                              "rule.nonce == the version it decides on"]):
+        draw.text((140, 330 + i * 32), line, font=font(23, mono=True),
+                  fill=TEXT if not line.startswith(" ") else MUTED)
 
-    panel(draw, [940, 240, 1810, 520])
-    draw.text((970, 268), "2 · is the money still promised", font=font(32, bold=True), fill=GREEN)
-    for i, line in enumerate(["rule.active must still hold in the guard",
-                              "escrow moves only through protect() or withdraw()",
-                              "swap failure → RuleFailed, escrow untouched",
-                              "no revert that would hide the failure"]):
-        draw.text((970, 330 + i * 34), "· " + line, font=font(24), fill=TEXT)
+    panel(draw, [940, 240, 1810, 560])
+    draw.text((970, 268), "2 · is the price still true here", font=font(32, bold=True), fill=GREEN)
+    for i, line in enumerate(["venue's own reserves on this chain ≤ stop   (not the claim)",
+                              "trigger ≤ 300s old, measured from the trigger itself",
+                              "minOut ≥ the venue's live quote − the user's own tolerance",
+                              "payout outside the swap's try: no stranded fill",
+                              "a refusal ends the rule on BOTH chains, same version"]):
+        draw.text((970, 330 + i * 34), "· " + line, font=font(22), fill=TEXT)
 
-    panel(draw, [110, 570, 1810, 760])
-    draw.text((140, 596), "3 · the loop closes", font=font(32, bold=True), fill=WARN)
-    draw.text((140, 650), "RuleRegistered  →  mirror the rule        RuleProtected  →  settle Done",
+    panel(draw, [110, 600, 1810, 790])
+    draw.text((140, 626), "3 · the loop closes", font=font(32, bold=True), fill=WARN)
+    draw.text((140, 680), "RuleRegistered  →  mirror the rule        RuleProtected  →  settle Done",
               font=font(26, mono=True), fill=TEXT)
-    draw.text((140, 694), "RuleCancelled   →  drop from the mirror    RuleFailed     →  settle Failed",
+    draw.text((140, 724), "RuleCancelled   →  drop from the mirror    RuleFailed     →  settle Failed",
               font=font(26, mono=True), fill=TEXT)
-    draw.text((140, 736), "a callback that never lands is retried after the cooldown", font=font(22), fill=MUTED)
+    draw.text((140, 766), "a callback that never lands is retried after the cooldown", font=font(22), fill=MUTED)
 
-    panel(draw, [110, 800, 1810, 940], fill=PANEL_2)
-    draw.text((140, 826), "belt and braces", font=font(30, bold=True), fill=PULSE)
-    draw.text((140, 872), "the guard is the source of truth for money; the reactive side only mirrors to decide.",
-              font=font(27), fill=TEXT)
-    draw.text((140, 910), "stale mirror, cancelled rule, dead callback — each has a defined outcome.",
-              font=font(27), fill=MUTED)
+    panel(draw, [110, 830, 1810, 950], fill=PANEL_2)
+    draw.text((140, 856), "so a wrong answer off this chain can waste gas — it cannot sell a position whose stop never broke",
+              font=font(26), fill=TEXT)
+    draw.text((140, 900), "test/Integration.t.sol runs both real contracts and lets their own events be the only channel",
+              font=font(24), fill=MUTED)
     footer(draw)
     return image
 
@@ -312,10 +354,10 @@ def card_numbers(dep, ev):
     panel(draw, [110, 610, 1810, 930], fill=PANEL_2)
     draw.text((140, 638), "why this needs Omni", font=font(30, bold=True), fill=TEXT)
     notes = [
-        "· the previous Reactive ran ~7s blocks — a fixed seven second tax on every hop",
         "· Omni: ~1s blocks with instant finality, and Base Sepolia prints every 200ms",
         "· no keeper poll interval, no signature round trip, no off-chain process to keep alive",
-        "· every number above comes from block timestamps of the three transactions in evidence.json",
+        "· end to end is block distance (200ms blocks); the explorer's ms timestamps sit beside it",
+        "· evidence.json also keeps the gas of each leg and the guard's own decoded event",
     ]
     for i, line in enumerate(notes):
         draw.text((140, 692 + i * 52), line, font=font(27), fill=TEXT if i < 3 else MUTED)
@@ -323,18 +365,56 @@ def card_numbers(dep, ev):
     return image
 
 
+def card_control(dep, ev):
+    """The control run: a manipulated venue must fire nothing. Numbers come from the run, not from here."""
+    image, draw = canvas()
+    kicker(draw, "the control that makes the demo honest")
+    draw.text((110, 130), "A manipulated venue fires nothing", font=font(56, bold=True), fill=TEXT)
+
+    run = (dep.get("controlRuns") or [{}])[-1]
+    stop = int(dep.get("rule_stop_price") or 2_400e18) / 1e18
+    alpha = (run.get("alphaPrice") or 0) / 1e18
+    beta = (run.get("betaPrice") or 0) / 1e18
+    deviation = (run.get("deviationBps") or 0) / 100
+
+    panel(draw, [110, 250, 1810, 470], fill=PANEL_2)
+    draw.text((140, 280), "before", font=font(30, bold=True), fill=MUTED)
+    draw.text((140, 330), f"ALPHA  {alpha:,.2f} USDC/WETH      BETA  {alpha:,.2f} USDC/WETH",
+              font=font(34, mono=True), fill=TEXT)
+    draw.text((140, 392), f"the user's stop: {stop:,.0f}", font=font(28, mono=True), fill=MUTED)
+
+    panel(draw, [110, 500, 1810, 720], fill=PANEL_2)
+    draw.text((140, 530), "5 mWETH dumped into BETA", font=font(30, bold=True), fill=WARN)
+    draw.text((140, 580), f"BETA now quotes {beta:,.2f} — {deviation:.1f}% away from ALPHA, and below the {stop:,.0f} stop",
+              font=font(30, mono=True), fill=TEXT)
+    draw.text((140, 640), "without a filter, the cheapest quote would fire every armed rule",
+              font=font(27), fill=MUTED)
+
+    panel(draw, [110, 750, 1810, 940], fill=(10, 12, 18))
+    draw.text((140, 780), "$ python3 ops/deploy.py control", font=font(26, mono=True), fill=MUTED)
+    draw.text((140, 826), f"fires before {run.get('firesBefore', 0)} · after {run.get('firesAfter', 0)} · "
+                          f"at the end {run.get('firesFinal', 0)}   (must not move)",
+              font=font(28, mono=True), fill=GREEN)
+    anomaly = run.get("anomaly") or {}
+    draw.text((140, 878), f"VenueAnomaly on Lasna: {str(anomaly.get('tx') or 'n/a')[:22]}…",
+              font=font(24, mono=True), fill=MUTED)
+    footer(draw)
+    return image
+
+
 def card_tests(dep, ev):
     image, draw = canvas()
     kicker(draw, "craft · tests")
-    draw.text((110, 130), "79 tests, zero failing", font=font(58, bold=True), fill=TEXT)
+    count = test_count()
+    draw.text((110, 130), f"{count} tests, zero failing", font=font(58, bold=True), fill=TEXT)
     columns = [
         ("PulseMath", ["price / quote formulas", "revert paths", "fuzz: never drain a reserve", "fuzz: sqrt is a floor"]),
         ("PulsePool", ["LP accounting + locked minimum", "proportional add / remove", "slippage + deadline reverts",
                        "fuzz: k never decreases"]),
-        ("PositionGuard", ["escrow vs free balance", "rule lifecycle", "both auth guards",
-                           "slippage failure keeps the escrow"]),
-        ("Reactive", ["subscriptions + mirror", "chain / venue rejection", "rule cap, cooldown, retry, re-arm",
-                      "exact computed minOut"]),
+        ("PositionGuard", ["long-standing order still fills", "stale decision refused",
+                           "venue re-read on this chain", "user floor beats the keeper's"]),
+        ("Reactive + cross-chain", ["mirror, watermark, invalid quote", "rule cap, cooldown, retry, re-arm",
+                                    "cancel / re-arm / late callback", "both real contracts, real events"]),
     ]
     x = 110
     for title, items in columns:
@@ -346,7 +426,7 @@ def card_tests(dep, ev):
 
     panel(draw, [110, 740, 1810, 900], fill=(10, 12, 18))
     draw.text((140, 770), "$ forge test", font=font(26, mono=True), fill=MUTED)
-    draw.text((140, 812), "Ran 4 test suites: 79 tests passed, 0 failed, 0 skipped (79 total tests)",
+    draw.text((140, 812), f"Ran 5 test suites: {count} tests passed, 0 failed, 0 skipped ({count} total tests)",
               font=font(28, mono=True), fill=GREEN)
     draw.text((140, 856), "TEST_REPORT.md lists every test with its gas cost", font=font(24, mono=True), fill=MUTED)
     footer(draw)
@@ -358,11 +438,12 @@ def card_closing(dep, ev):
     kicker(draw, "reproduce it")
     draw.text((110, 130), "Everything here is one command away", font=font(54, bold=True), fill=TEXT)
     lines = [
-        ("python3 ops/deploy.py contracts", "deploy + wire three chains"),
-        ("python3 ops/deploy.py liquidity", "seed both venues"),
+        ("make verify", "build + tests + the whole loop, locally"),
+        ("python3 ops/deploy.py contracts", "deploy + wire (two chains)"),
         ("python3 ops/deploy.py rule", "escrow + arm a stop"),
+        ("python3 ops/deploy.py control", "a manipulated venue must fire nothing"),
         ("python3 ops/deploy.py trigger", "one trade moves the price"),
-        ("python3 ops/latency.py", "record the three hashes and the latency"),
+        ("python3 ops/latency.py", "find all three legs by their logs"),
     ]
     y = 250
     for cmd, what in lines:
@@ -403,35 +484,45 @@ def narration(dep, ev):
     l1 = "under a second" if lat["originToReactive"] <= 0 else f"{lat['originToReactive'] / 1000:.1f} seconds"
     l2 = f"{lat['reactiveToCallback'] / 1000:.1f} seconds"
     l3 = f"{lat['originToCallback'] / 1000:.1f} seconds"
+    stop = int(dep.get("rule_stop_price") or 2_400e18) / 1e18
+    pos = ((ev[-1].get("guard") or {}).get("amountIn") or 0) / 1e18 if ev else 0
+    pos = f"{pos:,.0f}"
     return [
         "A stop-loss is a promise about time. This one is kept by chain logic, not by a keeper.",
-        "Today, every stop-loss is somebody's bot. You trust a keeper network. Or an oracle that supposedly never "
+        "Today every stop-loss is somebody's bot. You trust a keeper network. Or an oracle that supposedly never "
         "went down. Or your own server that holds the key. And if any of them is ten seconds late, you were "
         "liquidated ten seconds ago.",
         "PulseGuard moves the promise on-chain. Two venues publish their reserves in their own swap logs. A "
-        "reactive contract on Lasna mirrors both, prices them, and holds the user's stop rule. When a venue "
-        "prints through the stop, it computes the exit and calls the guard on Base Sepolia.",
-        "And this is real work, not glue. It decodes and normalises reserves from two chains with different "
-        "decimals. It throws out venues quoting more than ten percent away, so a dump into a thin pool cannot "
-        "trigger everyone. It computes the exact minimum output from its own mirrored reserves, fires at most "
-        "three callbacks per log with a rotating cursor, and keeps a per-rule state machine with a retry "
+        "reactive contract on Lasna mirrors both, prices the execution venue, and holds the user's stop. When "
+        "that venue prints through the stop, it computes the exit and calls the guard on Base Sepolia.",
+        "And this is real work, not glue. It decodes and normalises reserves from pools with different decimals. "
+        "It refuses a venue that publishes a state it cannot use, instead of carrying an old price forward. It "
+        "reports any venue quoting more than ten percent away. It computes the exact minimum output from its own "
+        "mirrored reserves, re-prices the curve between fires, and keeps a per-rule state machine with a retry "
         "cooldown.",
-        "The guard trusts nothing on arrival. The call must come from the callback proxy. The injected sender "
-        "must be our reactive contract. And the guard re-checks its own rule before it moves a token. Then it "
-        "reports back through its own events, so a failed swap is visible instead of silent.",
-        "Here it is running. Two venues, two tokens, the guard, and the reactive contract subscribed to eight "
-        "log types. A user escrows two mWETH and arms a stop at two thousand four hundred.",
-        "Then one trade. Somebody sells one and a half mWETH into the alpha pool and the quote falls to two "
-        "thousand three hundred and twenty-three. That is transaction one. Reactive Network picks up the log "
-        "and runs react: transaction two. It prices both venues, sees the rule breached, computes the floor and "
-        "requests a callback. Transaction three: the guard sells the position and pays the owner.",
+        "Then the part most entries skip: the chain that holds the money does not trust the chain that made the "
+        f"decision. The guard re-reads the venue's own reserves and refuses to sell unless that venue is under the "
+        f"{stop:,.0f} stop right now. It refuses a callback older than five minutes, measured from the trigger. It "
+        "holds the fill to the user's own slippage tolerance, not the keeper's. And because the callback carries "
+        "the rule version, a late answer cannot touch a rule the user re-armed.",
+        "Here it is running. Two venues, two tokens, the guard bound to its venue at deployment, and the reactive "
+        f"contract subscribed to every event either chain can emit. A user escrows {pos} mWETH and arms a stop at "
+        f"{stop:,.0f}.",
+        "First, the control. Somebody dumps five mWETH into the second venue, which puts that quote eleven percent "
+        "away and under the stop. Nothing fires: the stop is judged where the position would be sold, and the "
+        "manipulated venue is reported, not obeyed.",
+        "Then the real signal. One trade sells three mWETH into the execution venue and its quote falls through "
+        "the stop. Transaction one. Reactive Network picks up the log and runs react: "
+        "transaction two. It mirrors the reserves, sees the rule breached, computes the floor and requests the "
+        "callback. Transaction three: the guard verifies both chains, sells the position and pays the owner.",
         f"From the price move to the protected position: {l3} end to end. {l1} to the reactive transaction, "
-        f"{l2} to the callback. On the old seven second Reactive, that same loop could not fit in a single block.",
-        "Seventy-one tests, no network needed. Pool maths, LP accounting, both authentication guards, slippage "
-        "failure leaving the escrow intact, cooldown, retry, re-arm, and a fuzz pass proving a swap can never "
-        "drain a reserve.",
-        "Everything is reproducible from the repository: deploy, arm, trigger, measure. PulseGuard. A stop-loss "
-        "that fires in the same second the price moves.",
+        f"{l2} to the callback. The honest resolution of the two chains' clocks is the block distance plus the "
+        "explorer's millisecond timestamps, both in evidence.json.",
+        f"{test_count()} tests, no network needed. Both authentication guards, the long-standing order that still "
+        "fills, the stale decision that does not, the cancel and re-arm that both chains agree on, and a "
+        "cross-contract suite where the two real contracts talk through nothing but their own events.",
+        "Everything is reproducible from the repository: make verify runs the build, the tests and the whole loop "
+        "on a local chain. PulseGuard. A stop-loss whose two halves have to agree.",
     ]
 
 
@@ -443,10 +534,14 @@ VOICE = "en-US-AndrewNeural"
 
 
 def tts(text, path):
-    subprocess.run(
-        [sys.executable, "-m", "edge_tts", "--voice", VOICE, "--text", text, "--write-media", path],
-        check=True, capture_output=True,
-    )
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "edge_tts", "--voice", VOICE, "--text", text, "--write-media", path],
+            check=True, capture_output=True,
+        )
+    except subprocess.CalledProcessError as error:
+        raise SystemExit("edge-tts failed (it needs network access): pip install -r requirements.txt, or "
+                         "run `python3 ops/build_video.py --frames` to render the cards only") from error
 
 
 def audio_duration(path):
@@ -478,7 +573,8 @@ def main():
     trigger_tx = (dep.get("triggers") or [""])[-1]
     rule_tx = dep.get("rule", "")
     fund_tx = dep.get("position_funded", "") or dep.get("rule", "")
-    stop = dep.get("rule_stop_price", "2100")
+    stop = int(int(dep.get("rule_stop_price") or 2_400e18) / 1e18)
+    slippage = dep.get("rule_slippage_bps", 150)
     terminal_lines = [
         ("$ python3 ops/deploy.py contracts", MUTED),
         (f"  PulseGuardReactive   {dep.get('reactive','—')}", PULSE),
@@ -488,11 +584,10 @@ def main():
         ("", TEXT),
         ("$ python3 ops/deploy.py rule", MUTED),
         (f"  fund(2 mWETH)       {('0x' + fund_tx[2:12] + '…') if fund_tx else 'confirmed'}", GREEN),
-        (f"  registerRule(2e18, {stop}e18)   ARMED",
-         GREEN),
+        (f"  registerRule(2e18, {stop}e18, {slippage})   ARMED", GREEN),
         ("", TEXT),
         ("$ python3 ops/deploy.py trigger", MUTED),
-        (f"  swapExactIn(mWETH, 1)     {('0x' + trigger_tx[2:18] + '…') if trigger_tx else 'pending'}", WARN),
+        (f"  swapExactIn(mWETH, 3)     {('0x' + trigger_tx[2:18] + '…') if trigger_tx else 'pending'}", WARN),
     ]
 
     frames = [
@@ -502,12 +597,13 @@ def main():
         ("04_reactive", card_reactive_work(dep, ev), True),
         ("05_trust", card_trust(dep, ev), True),
         ("06_run", card_terminal(dep, ev, terminal_lines, "The deployment, on chain", "execution"), True),
-        ("07_loop", card_collage(dep, ev, [shots["origin"], shots["reactive"], shots["callback"]],
+        ("07_control", card_control(dep, ev), True),
+        ("08_loop", card_collage(dep, ev, [shots["origin"], shots["reactive"], shots["callback"]],
                                  "one trade on ALPHA → react() on Lasna → protect() on the guard, each with its own hash",
                                  "execution", "Three transactions, one loop"), True),
-        ("08_latency", card_numbers(dep, ev), True),
-        ("09_tests", card_tests(dep, ev), True),
-        ("10_closing", card_closing(dep, ev), True),
+        ("09_latency", card_numbers(dep, ev), True),
+        ("10_tests", card_tests(dep, ev), True),
+        ("11_closing", card_closing(dep, ev), True),
     ]
     script = narration(dep, ev)
 

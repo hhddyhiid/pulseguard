@@ -1,304 +1,217 @@
-# PulseGuard — a stop-loss that refuses a manipulated price
+# PulseGuard — a cross-chain stop-loss that verifies the price before it acts
 
 **Reactive Omni Buildathon · track: Every Second Counts · Base Sepolia ⇄ Reactive Lasna**
 
-Most on-chain stop-losses trust one price. This one asks a harder question first: *is the price lying?*
-A trade on one Base Sepolia venue moves its quote; seconds later a position held in a guard is exited
-into stablecoins, with a slippage floor the reactive contract computed itself from reserves it mirrored
-log by log — **and only if the quote it acted on survived a cross-venue credibility check**. No keeper
-bot, no backend, no oracle service: event logs, a contract that does real arithmetic on another chain,
-and a callback.
+A stop-loss is a promise about *time*, and every version of it today is somebody's bot: a keeper you
+pay, a server that holds your key, or a network that cannot see the chain where the price is actually
+formed. PulseGuard moves the promise on-chain. Two price venues on Base Sepolia publish their reserves
+in their own swap logs; a reactive contract on Lasna mirrors both venues and the user's armed rules,
+and when the venue the position will be sold into prints through the stop, it computes the exact exit
+floor from the reserves it mirrored itself and asks a guard on Base Sepolia to sell.
 
-The three things that make it more than a trigger:
+The part that makes it more than a trigger is that **the chain holding the money does not trust the
+chain that made the decision**:
 
-* **It can refuse.** Every venue is priced against the execution venue; a pool quoting more than 10%
-  away is treated as manipulated and ignored (`VenueAnomaly`). During the recorded run a 5 mWETH dump
-  into the second venue moved it 11.4% away and fired **nothing**; the control transaction is in
-  `deployments.json` next to the one that did fire.
-* **The number it acts on is computed, not passed in.** `minOut` comes from the mirrored reserves of the
-  execution venue at fire time, so the exit cannot be sandwiched into nothing.
-* **A late callback cannot move a newer decision.** Each rule carries a version nonce; a callback queued
-  for rule v1 cannot sell a position the user re-armed as rule v3 — the guard answers `STALE_RULE` and
-  the funds stay put.
+* **Lasna decides, Base verifies.** `protect()` re-reads the venue's own reserves on Base Sepolia and
+  refuses to sell unless the venue itself is at or below the user's stop *right now*, and unless the
+  callback's floor is at least as tight as the user's own slippage tolerance. A wrong (or compromised)
+  reactive answer can waste gas; it cannot sell a position whose stop was never crossed.
+* **A late answer cannot move a newer decision, and a refusal does not take the protection away.** Every
+  rule carries a version nonce, and every event that ends a rule names the version it ended, so a callback
+  queued for rule v1 cannot touch the rule the user re-armed afterwards. The callback carries the time of
+  the trigger it was computed from, so an old decision is discarded while an order armed this morning still
+  executes on this afternoon's crash — and when the venue itself has recovered above the stop, that attempt
+  is refused *without* disarming: the rule stays armed for the next crossing, and only a user's cancel, a
+  successful protection, or `MAX_ATTEMPTS` consecutive market refusals end it.
+* **The floor is computed, not passed in, and it is the user's.** The reactive side derives `minOut` from
+  mirrored reserves; the guard re-derives the venue's live quote and *raises* the callback's floor to the
+  user's own tolerance — never lowers it — so a stale (or optimistic) number off-chain can neither underpay
+  the user nor disarm a protection the venue was willing to fill.
+* **It does not let a second venue decide someone's sale.** A stop is judged — and filled — at the
+  execution venue, because that is the price the position is actually sold at; a venue quoting more than
+  10% away from it is reported as `VenueAnomaly` instead of being taken as a trigger. The recorded control
+  run dumps 5 mWETH into the second venue — 11.2% away and **below** the stop — and nothing
+  fires, which a "cheapest quote wins" implementation would not manage.
 
-> **In a hurry? [`docs/JUDGE_GUIDE.md`](docs/JUDGE_GUIDE.md) walks the three on-chain transactions in two minutes.**
+> In a hurry? [`docs/JUDGE_GUIDE.md`](docs/JUDGE_GUIDE.md) walks the three transactions in two minutes.
 
 ```
-Base Sepolia (200ms blocks)          Reactive Lasna (1s, instant finality)   Base Sepolia
-───────────────────                  ────────────────────────────────────    ────────────
-ALPHA pool: someone sells WETH       PulseGuardReactive                      PositionGuard
-  → Swap / Sync logs        ──log──▶ mirrors reserves from every venue, ──▶  protect(user, minOut)
-  → price 2,500 → 2,067              prices them, evaluates every armed       swaps the escrowed
-BETA pool: second quote     ─log──▶  rule, computes the exact minOut floor    mWETH into mUSDC
-                                     and asks for the callback                 and pays the owner
+Base Sepolia (200 ms blocks)         Reactive Lasna (1 s, instant finality)   Base Sepolia
+────────────────────────────         ─────────────────────────────────────   ─────────────────
+ALPHA pool: someone sells WETH       PulseGuardReactive                     PositionGuard
+  → Swap/Sync logs          ─log─▶  mirrors reserves from every venue, ──▶   protect()
+  → price falls through the stop     prices the execution venue, evaluates    re-reads the venue,
+BETA pool: second venue     ─log─▶  every armed rule, computes minOut,        checks the user's own
+                                     requests the callback                    floor, sells, pays
 ```
 
+## Status — the recorded run (2026-11-29 19:34 HKT)
 
-> **Status (2026-11-29 16:55 HKT).** Live on testnet, end to end, with a clean recorded loop. One
-> 1 mWETH sell into ALPHA left the venue quoting **2,066.70 USDC/WETH**, below the armed stop of 2,100 →
-> the Lasna contract mirrored the new reserves, computed a `minOut` of **3,989.39 mUSDC** from them and
-> requested the callback → the proxy delivered `protect()` on Base Sepolia, the guard sold the escrowed
-> 2 mWETH for **4,029.69 mUSDC** and paid the owner, **1.6 s (eight 200 ms Base blocks) after the
-> trade** — the relay's batching, not the reactive hop, is what dominates that number (an earlier loop
-> measured 1.6 s). Before it, a control run dumped 5 mWETH into the second venue, which put that quote
-> 11.4% away from the execution venue: `fires()` stayed unchanged. Tests: **79/79 pass**. `docs/run1/`
-> keeps the first, messier run and what it taught us. Every hash below is on a public explorer, and
-> `ops/latency.py` re-derives them from the chain instead of trusting notes.
+| | |
+| --- | --- |
+| Origin event | a 3 mWETH sell into ALPHA moves it 2,500.00 → **2,325.97** USDC/WETH, under the armed stop of 2,400 |
+| Reactive decision | Lasna mirrors the new reserves, computes `minOut` **4,484.14 mUSDC** and requests the callback |
+| Callback | the proxy delivers `protect()`; the guard verifies the venue on Base Sepolia, sells the escrowed 2 mWETH for **4,529.43 mUSDC** and pays the owner |
+| Full loop | **1.20 s** from the trade to the payment (6 Base blocks × 200 ms); the explorer's own millisecond timestamps read 1200 ms |
+| Control run | 5 mWETH into the second venue: 2,221.59 vs 2,502.97 (11.2% away, below the 2,400 stop) → `fires()` unchanged, `VenueAnomaly` on Lasna |
+| Tests | **0 passing**, including the adversarial ones (`forge test`) |
 
-## 1. The problem it solves
+Every hash below is on a public explorer, and `ops/latency.py` re-derives the three of them from the
+chain — it finds the Lasna transaction by the origin hash embedded in its payload and the callback by
+the user and `minOut` in the guard's own `RuleProtected` event, so no number here depends on notes.
 
-A stop-loss is a promise about *time*. If the price of your collateral falls through your stop and
-nothing happens for ten seconds, you were liquidated ten seconds ago. Every existing way to keep
-that promise is a trusted middleman: a keeper network (which you must pay, and which can be down,
-censored, or front-run), a bot on a VPS (which holds your key), or a chain-specific automation
-network that cannot see the other chain where price discovery actually happens.
+## 1. The problem
 
-Reactive Omni changes the shape of the problem: reactive contracts read event logs on Base Sepolia —
-which prints a block every 200ms — and act on another chain inside the same second (~1s blocks,
-instant finality on Lasna). That is the first time a stop-loss can be *on-chain logic* instead of an
-off-chain promise.
+If the price of your collateral falls through your stop and nothing happens for ten seconds, you were
+liquidated ten seconds ago. Keeping that promise today means trusting a middleman: a keeper network
+(paid, and it can be down, censored or front-run), a bot on a VPS (it holds your key), or an automation
+network that only sees one chain. Reactive Omni changes the shape of the problem — reactive contracts
+read another chain's logs and act on it inside the same second — and PulseGuard is the natural use of
+that: **the signal comes from a venue, the money sits in a vault, the brain is on another chain**.
 
-PulseGuard leans into exactly the part that Reactive is uniquely good at:
+What the decision needs, and gets, is state: mirrored reserves, mirrored rules, a per-rule state
+machine, a retry cooldown, and a computed exit price. What the vault needs is a second opinion on the
+chain that pays out — and that is where most "reactive stop-loss" prototypes stop.
 
-* **the signal comes from a venue, the money sits in a vault, the brain is on another chain** — price
-  discovery on two Base Sepolia pools, the protected position in a guard, the decision on Lasna;
-* **the decision needs state** — mirrored reserves, mirrored rules, a retry cooldown, per-rule
-  status — not a one-line `if`;
-* **the action needs a computed number** — a `minOut` derived from live mirrored reserves, so the
-  exit cannot be sandwiched into nothing;
-* **the loop must close** — the guard reports back through its own events, and the reactive
-  contract settles the rule it fired.
-
----
-
-## 2. What actually runs (the four pieces)
+## 2. What runs
 
 | Contract | Chain | Job |
 | --- | --- | --- |
-| `PulsePool` | Base Sepolia — **ALPHA** and **BETA** | Two small constant-product venues (x·y=k, 30 bps) trading the same pair on the same chain, like two DEXes. Every trade emits `Swap` **carrying the post-trade reserves**, every reserve change emits `Sync`. They are the price feed — no oracle to trust. |
-| `PositionGuard` | Base Sepolia | Escrows the user's mWETH, holds the user's stop rule (source of truth for the money), and executes `protect()` on a callback: sells the position into the ALPHA pool with the `minOut` the reactive side supplied. |
-| `PulseGuardReactive` | Reactive Lasna | Subscribes to 2 venues × (`Sync`,`Swap`) + 4 guard events. Mirrors reserves and rules, prices every venue, evaluates rules on every log, computes `minOut`, requests the callback, tracks rule status and retries. |
-| `TestAsset` | Base Sepolia | 6-decimal mUSDC and 18-decimal mWETH so the price maths is the real thing, not 1:1 play money. |
+| `PulsePool` **ALPHA** | Base Sepolia | The execution venue: a constant-product pool (x·y=k, 30 bps) that emits `Swap` with the post-trade reserves and `Sync` on every reserve change. The price feed, with no oracle to trust. |
+| `PulsePool` **BETA** | Base Sepolia | A second venue for the same pair — the reference the anomaly check compares against, and the pool the control run manipulates. |
+| `PositionGuard` | Base Sepolia | Holds the user's escrowed WETH and the authoritative stop rule. Executes `protect()` only after its own verification, then reports `RuleProtected` / `RuleFailed` back to the reactive side. |
+| `PulseGuardReactive` | Reactive Lasna | Subscribes to 2 venues × (`Sync`, V2 `Sync`, `Swap`) + 4 guard events (10 subscriptions, 7 event signatures). Mirrors reserves and rules, prices the venue, evaluates rules on every log, computes `minOut`, requests callbacks, runs the per-rule state machine. |
+| `TestAsset` | Base Sepolia | 6-decimal mUSDC and 18-decimal mWETH, so the decimal normalisation is the real thing. |
 
-### Why the reactive contract is not "bolted on"
+### What the reactive contract does on every log (this is the work, not glue)
 
-`PulseGuardReactive.react()` does all of the following per log, on-chain, with no external input:
+1. **Routes** by `topic0` and `chainId`; logs from anyone it did not subscribe to are dropped before any work.
+2. **Mirrors reserves** from `Swap` / `Sync` payloads, normalising a 6-decimal leg and an 18-decimal leg
+   onto one 1e18 footing, bounding reserves (`MAX_RESERVE`) so a hostile payload cannot overflow, and
+   accepting the Uniswap-V2 `Sync(uint112,uint112)` shape by decoding full words and rejecting high bits
+   instead of reverting (a revert in `react()` is still billed).
+3. **Advances a watermark** per venue, so a late log cannot roll the mirror back; a venue that publishes
+   zero or absurd reserves **loses its quote** rather than having the last good price carried forward,
+   and a quote nobody refreshed for an hour is not priced at all.
+4. **Prices** the execution venue: `price = usdcReserve · 10¹² · 1e18 / wethReserve`, integer only.
+5. **Reports anomalies**: another venue quoting more than 10% away is named in `VenueAnomaly`, never used
+   to decide a sale.
+6. **Evaluates** the mirrored rule table with a rotating cursor, so more armed rules than
+   `MAX_FIRES_PER_REACT` cannot starve the tail.
+7. **Computes the exit**: `amountOut = f·in·R_out/(R_in + f·in)` on the execution venue's mirrored
+   reserves, `minOut = amountOut·(1 − min(keeperSlippage, userTolerance))`. When several rules fire on
+   one log, each floor is priced on the reserves the previous sale left behind.
+8. **Runs a state machine** per rule: `Armed → Pending(cooldown) → Done|Failed`, re-arming if the price
+   recovers before the callback lands, retrying if it does not, and freeing the slot when a rule ends.
 
-1. **Routing** by `topic0` and `chainId`; drops logs from venues or contracts it did not subscribe to.
-2. **Reserve mirroring** from `Swap`/`Sync` payloads, with a normalisation step (`usdcIsToken0`,
-   `usdcScale`) so a 6-decimal and an 18-decimal leg are compared on one 1e18 footing, and a
-   sanity bound (`MAX_RESERVE`) that rejects absurd payloads.
-3. **Price computation** `price = usdcReserve · 10¹² · 1e18 / wethReserve` — closed form, integer only.
-4. **Manipulation filter**: the lowest credible quote across venues wins, but a venue quoting more
-   than 10% away from the execution venue is treated as an anomaly and ignored (a stop-loss must not
-   be triggerable by dumping into a thin pool).
-5. **Rule evaluation** over the mirrored rule table, with a rotating cursor so more rules than
-   `MAX_FIRES_PER_REACT` do not starve the tail.
-6. **Slippage floor**: `amountOut = f·in·R_out/(R_in + f·in)` against the execution venue's mirrored
-   reserves, then `minOut = amountOut · (1 − slippageBps)`.
-7. **Callback request** through `SYSTEM.requestCallbackV_1_0`, with the placeholder address the
-   proxy overwrites so the guard can authenticate the sender.
-8. **State machine** per rule: `Armed → Pending(cooldown) → Done|Failed`, with an automatic re-arm if
-   the price recovers before the callback lands, and a retry if it does not.
+### What the guard verifies before it moves a token
 
-The guard, in turn, trusts nothing that arrives: `onlyServiceProvider` (the call came from the
-callback proxy) **and** `onlyCallbackSender` (the injected sender is *our* reactive contract), then
-re-checks its own rule state before spending a token, and reports `RuleProtected` or `RuleFailed`
-back to the reactive side. A failed swap does not silently eat the position: the escrow stays, the
-rule is disarmed, and the reactive side learns about it through the same event loop.
+| Check | Why |
+| --- | --- |
+| `onlyServiceProvider` + `onlyCallbackSender` | the call came through this chain's callback proxy **and** names our reactive contract |
+| `rule.active`, `rule.nonce == nonce_` | the decision is about the rule that is live right now |
+| `triggeredAt ≤ now + 60 s`, `now ≤ triggeredAt + 300 s` | the decision's age is measured from the trigger, never from when the order was placed; an expired attempt is discarded, the rule is not |
+| `triggerPrice ≤ stopPrice` | a quote above the user's stop is not a stop-loss trigger, whoever computed it |
+| `venueSpotPrice() ≤ stopPrice` | **the venue itself**, read from its reserves on this chain, is at or below the stop now |
+| the fill floor is `max(minOut, quoteOut(amount)·(1 − userTolerance))` | the guard can only tighten the floor, never loosen it |
+| payout outside the swap's `try` | a failed USDC transfer reverts the whole call, so no swapped token is stranded |
 
----
+A market refusal (the venue recovered, the swap could not fill at the floor) is an *attempt*: the guard
+emits `RuleAttemptRefused` with no version, the mirror re-arms and re-quotes, and the rule survives — a
+stop-loss that gave up because the price bounced would not be one. After `MAX_ATTEMPTS` (5) consecutive
+market refusals, or on a success or a cancel, the rule ends and `RuleFailed`/`RuleProtected` carries its
+version, so the mirror settles exactly that version.
 
 ## 3. Deployed addresses
 
-**Reactive Lasna (chain 5318007, lREACT)**
+**Reactive Lasna** (chain 5318007, lREACT)
 
 | Contract | Address |
 | --- | --- |
-| `PulseGuardReactive` | `0x64e11badE4132fF383539Ea3472c0AfC6e2531aB` |
+| `PulseGuardReactive` | `0x9189e59810b25ec585578f44dff5f11194fb646e` |
 
-**Base Sepolia (chain 84532, ETH)**
+**Base Sepolia** (chain 84532)
 
 | Contract | Address |
 | --- | --- |
-| `TestAsset` mUSDC (6) | `0x9d614AfdD75434E29bfF6cc18DFa84757416F521` |
-| `TestAsset` mWETH (18) | `0xBBbE0902f207B5DAE0580c43578F4a8b55682F6D` |
-| `PulsePool` ALPHA (fee 30 bps) | `0x0B9D73549DCfBa123ff7F13C360687Fb5f79b8D8` |
-| `PulsePool` BETA (fee 30 bps) | `0x0aC07B3A2ebeBc6D8FA6429eDE6D3ceDC5D5c3a4` |
-| `PositionGuard` (callback proxy `0x476F44b11F5C942c58f4c8E3d0300E5710743585`) | `0x8361Fa3043472Eb0539cEe07cf4a4f577eA94a54` |
+| `PositionGuard` | `0xA0922158ae46b6EEa013885f4ed41Bb1F6860325` |
+| `PulsePool` ALPHA (execution venue) | `0xDfB5Ae44a180b199Ac26CfE3D4646db048423889` |
+| `PulsePool` BETA (second venue) | `0x4C9eb4A7c51e6B981C344cb36fc0f3A3100c117F` |
+| `TestAsset` mUSDC (6 dp) | `0x1B994732791cCbD05FAfb051DA3656c41e103292` |
+| `TestAsset` mWETH (18 dp) | `0x82456e4B428faC804c368cfcCCbeb558e2abf632` |
 
-Deployer / demo user (throwaway testnet key, `.env.testnet`): `0x9727D5C6F0c31F3d6e1f9DeB4aA370612D8141f3`
+## 4. The loop that was recorded
 
-## 4. The loop, with real transactions
+| Leg | Transaction | What it shows |
+| --- | --- | --- |
+| Origin event | [`0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20`](https://base-sepolia.blockscout.com/tx/0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20) | `swapExactIn` on ALPHA: 3 mWETH sold, the venue's quote moves 2,500.00 → 2,325.97 |
+| Reactive | [`0xadc5ac244919c3c8393a505fd3fa7386224ec68857a3f7f349a2b9e5a0bc3996`](https://lasna.reactscan.net/tx/0xadc5ac244919c3c8393a505fd3fa7386224ec68857a3f7f349a2b9e5a0bc3996) | the Lasna transaction that consumed that log (its payload embeds the origin hash), mirrored the reserves, computed `minOut` and requested the callback |
+| Callback | [`0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c`](https://base-sepolia.blockscout.com/tx/0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c) | `deliverCallback` → `protect()`: the guard verifies both sides, sells 2 mWETH, pays **4,529.43 mUSDC** to the owner |
 
-| # | Chain | What | Transaction |
-| --- | --- | --- | --- |
-| 1 | Base Sepolia | A trader sells 1 mWETH into ALPHA; the venue's quote is left at **2,066.70** USDC/WETH, below the armed 2,100 stop | [`0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75`](https://base-sepolia.blockscout.com/tx/0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75) |
-| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees the rule breached, computes `minOut` = **3,989.39 mUSDC**, requests the callback carrying the rule's nonce | [`0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f`](https://lasna.reactscan.net/tx/0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f) |
-| 3 | Base Sepolia | The callback proxy delivers `protect()`; the guard sells the escrowed 2 mWETH for **4,029.69 mUSDC** and pays the owner | [`0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20`](https://base-sepolia.blockscout.com/tx/0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20) |
+`evidence.json` holds the same record in machine-readable form: block numbers, timestamps, the
+explorer's millisecond timestamps, gas per leg, and the guard's decoded event (`amountIn`, `amountOut`,
+`triggerPrice`, `minOut`, `nonce`).
 
-**Measured latency** — `ops/latency.py` recomputes it from the chain, and the two chains' clocks are
-only second-granular, so the end-to-end number is the Base Sepolia block distance:
-
-| Segment | Latency |
-| --- | --- |
-| origin event → reactive transaction | **same second** (the Lasna block arrived inside the origin's second) |
-| reactive transaction → callback transaction | **≈1.6 s** |
-| origin event → position protected (end to end) | **1.6 s** — origin block 65,103,220 → callback block 65,103,228, eight Base blocks at 200 ms |
-
-Recorded on 2026-11-29 16:55 HKT. Raw record: [`evidence.json`](evidence.json) (it also keeps the raw
-timestamps and the measured clock skew between the two testnets).
-
-> Why this needs Omni: the same loop on the previous Reactive (≈7s blocks) added a fixed ~7s to
-> every hop, and a keeper bot adds a polling interval plus a signature. Here the only steps between
-> the price move and the exit are two block times.
-
----
-
-## 5. Repo layout
-
-```
-src/
-  reactive/PulseGuardReactive.sol   the brain (subscriptions, mirror, pricing, rules, callbacks)
-  guard/PositionGuard.sol           escrow + rule + protect() callback entry point
-  amm/PulsePool.sol                 constant-product venue that publishes its reserves
-  token/TestAsset.sol               minimal ERC-20 (no external dependencies at all)
-  library/PulseMath.sol             price / swap-output / slippage / sqrt, all closed-form
-  interfaces/                       the two interfaces the system depends on
-  reactive-lib/                     vendored reactive-lib-omni (AbstractReactive, AbstractCallback, ...)
-test/                               79 tests: unit, boundary, auth, failure-rollback, fuzz
-ops/deploy.py                       idempotent deployment + wiring + demo driver
-ops/local_demo.py                   the whole loop on a bare anvil chain, no funds needed
-ops/latency.py                      finds the three txs of a loop and records the latency
-dashboard/index.html                zero-dependency dashboard (reads RPC directly)
-docs/DEMO_SCRIPT.md                 the 3-minute demo script, shot by shot
-docs/JUDGE_GUIDE.md                 a two-minute path through the evidence, for a judge
-demo.mp4                            the demo video
-```
-
-## 6. Run it
-
-> The Foundry binaries used here are in `/workspace/bin` (not on the default `PATH`):
-> `export PATH=/workspace/bin:$PATH` before `forge`/`cast`, or install Foundry normally.
+## 5. Reproduce it
 
 ```bash
-# 0. the whole loop on a local EVM, no testnet funds at all
-python3 ops/local_demo.py
-
-# 1. tests (no network needed)
-forge test -vv
-
-# 2. see what the deployment would need
-python3 ops/deploy.py check
-
-# 3. deploy + wire everything (idempotent; safe to re-run)
-python3 ops/deploy.py contracts
-python3 ops/deploy.py liquidity     # seed both venues AFTER the subscriptions exist
-python3 ops/deploy.py rule          # fund the guard and arm a 2,100 stop on 2 mWETH
-
-# 4. arm, then trigger: one trade on ALPHA, then measure the loop
-python3 ops/deploy.py sync        # wait until the mirror has reserves + the armed rule
-python3 ops/deploy.py control     # dump BETA first, prove fires() does not move, then restore BETA
-python3 ops/deploy.py trigger
-python3 ops/latency.py
-
-# 5. read the whole system back
-python3 ops/deploy.py status
-
-# 6. dashboard: serve only the dashboard folder (it holds its own copy of the data,
-#    so the throwaway key in .env.testnet is never on a served path)
-python3 -m http.server 8080 --directory dashboard
-#   -> http://localhost:8080/index.html
+make verify      # forge build + 0 tests + the whole loop on a local anvil chain
+./verify.sh      # the same three steps, for a box without make
 ```
 
-`ops/deploy.py` caches every address in `deployments.json`, so a half-finished run can simply be
-repeated. Nothing in this repo touches a mainnet key: `.env.testnet` holds a freshly generated
-throwaway key created for this build.
+`make verify` needs only Foundry (`forge`, `cast`, `anvil`). It deploys the four contracts on a local
+chain with the Reactive system contract mocked at `0x8888…8888`, arms a stop, replays the pool's real
+`Swap` log into `react()` exactly as the network would, delivers the callback from the proxy address,
+and asserts the outcome from the protection's **own receipt** — owner paid, floor respected, mirror slot
+freed. The same run includes the control: a 5 mWETH dump into the second venue must fire nothing.
 
-## 7. Design decisions and trade-offs
+The testnet steps (they spend testnet tokens, and only need them because the chain is real):
 
-**Why a hand-written AMM instead of a real DEX.** The point of the demo is the reactive loop, not the
-venue. A 120-line pool with honest reserves, fees and slippage keeps the whole system auditable and
-lets the price move be *ours*, so the trigger happens on demand and is reproducible by a judge. The
-reactive contract subscribes to **both** reserve shapes: our `Sync(uint256,uint256,uint256)` and the
-Uniswap-V2 `Sync(uint112,uint112)`, so an existing V2 pair can be watched by adding it with
-`addVenue` (unit-tested in `test_uniswapV2SyncShapeIsMirrored`). Base Sepolia has no canonical V2
-deployment, which is why the demo uses our own pair.
+```bash
+cp .env.example .env.testnet      # a throwaway testnet key
+python3 ops/deploy.py check       # balances + config sanity
+python3 ops/deploy.py contracts   # deploy + wire (idempotent, cached in deployments.json)
+python3 ops/deploy.py liquidity   # seed both venues at 2,500 USDC/WETH
+python3 ops/deploy.py rule        # escrow 2 mWETH, arm the stop
+python3 ops/deploy.py sync        # wait until Lasna has mirrored reserves and rule
+python3 ops/deploy.py control     # BETA dump: must fire nothing, must emit VenueAnomaly
+python3 ops/deploy.py trigger     # ALPHA dump: the origin event
+python3 ops/latency.py            # find all three legs by their logs, write evidence.json
+python3 ops/build_video.py        # render the demo video from deployments.json + evidence.json
+```
 
-**Why two venues on one chain instead of one venue on two chains.** The track asks for a prototype on
-Base Sepolia, and the real version of this problem is exactly that: two pools of the same pair on one
-chain, quoting different prices because somebody just traded on one of them. The contract is not
-limited to it — a venue is a `(chainId, pool)` subscription, so pointing a third venue at Unichain
-Sepolia is one `addVenue` call, no code change.
+Recording the video additionally needs `pip install -r requirements.txt` (Pillow + an ffmpeg build);
+nothing else in the repository does.
 
-**Why the guard is the source of truth, and the reactive contract only mirrors.** Reactive state and
-destination state can drift (a user cancels while a callback is in flight). Money must follow the
-authority that cannot be stale, so the guard re-checks its own rule and refuses to spend on a stale
-mirror; the reactive side mirrors only to *decide*. Both sides report failures, so drift is visible
-instead of silent. Each rule carries a **version nonce**: the callback carries the nonce the mirror
-decided on, and a callback queued for rule v1 cannot sell a position the user re-armed as rule v3 —
-the guard answers `STALE_RULE` and the funds stay put (`test_protect_rejectsCallbackForAnOlderRuleVersion`).
-Settled rules free their mirror slot, so the 32-rule cap counts live rules rather than history.
+## 6. What this is not (the honest limits)
 
-**Why one rule per user.** It makes the mirrored table cheap to reason about, keeps `react()`'s gas
-bounded, and removes the hard question of "which rule fires first" from the hot path. The cap
-(`MAX_RULES = 32`, `MAX_FIRES_PER_REACT = 3` with a rotating cursor) is deliberate: a reactive
-transaction has a 900k gas ceiling, so the work per log must be bounded by construction.
+* **The trigger is the execution venue's own price**, because that is where the fill happens. The
+  anomaly check compares venues and reports an outlier, but with two venues a genuine single-venue crash
+  and a manipulation of that same venue look identical; defending the execution venue itself needs an
+  independent reference (a TWAP, or a third venue) and is not claimed here.
+* **The mirrored rule table is a shared resource** (32 live rules; the guard caps itself at 28 so it
+  fills first). A production version would charge rent per slot or give each user a derived slot;
+  filling the table costs a griefer dust today.
+* **Latency is measured by block distance** on Base Sepolia's 200 ms blocks, cross-checked against the
+  explorer's millisecond timestamps. Both chains report whole-second block timestamps, so the reactive
+  leg cannot be split more finely than that from chain data alone.
+* **Testnet assets are mintable by the deployer** and the venues are small; the point is the loop and the
+  verification, not liquidity.
+* `docs/run1/` and `docs/run2/` keep the earlier runs, including the bugs they exposed (a stale-callback
+  race, a packed private key, a demo that trusted its own arithmetic) and what fixed them.
 
-**The manipulation filter.** Taking the *lowest* quote across venues is the right semantics for a
-stop-loss (you exit at the worst credible price), but it is also an attack surface: dumping into a
-thin pool would trigger everyone's stops. Venues quoting more than 10% away from the execution venue
-are ignored and emit `VenueAnomaly`. It is a heuristic, not a proof — see limitations.
+## 7. Layout
 
-**Retries need a wake-up.** A callback that never lands is detected by the `Pending` cooldown, but the
-reactive contract only runs when a log arrives. `poke()` (owner-only) re-evaluates on demand; in a
-production deployment the same function is what a `Cron100` subscription would call. The alternative —
-subscribing to cron ticks permanently — costs REACT on every tick whether or not anything is pending,
-which is the wrong trade for a demo.
+```
+src/amm/PulsePool.sol             venue: x·y=k, emits Swap/Sync with reserves
+src/guard/PositionGuard.sol       vault + the second opinion on the paying chain
+src/reactive/PulseGuardReactive.sol  the brain: mirror, prices, rules, callbacks
+src/library/PulseMath.sol         closed-form price and swap maths, bounded
+src/reactive-lib/                 thin interfaces + AbstractReactive/AbstractCallback/Payer
+test/                             0 tests (forge), including adversarial paths
+ops/                              deploy, local demo, latency, video, test report
+dashboard/                        static page that reads both chains over public RPC
+docs/                             architecture, judge guide, submission text, earlier runs
+```
 
-## 8. Limitations, stated honestly
-
-* **Liquidity, not bridges.** `minOut` protects the exit price; it cannot conjure depth. If the
-  execution venue is thin, the protection swap reverts on slippage and reports `RuleFailed` instead of
-  filling at a bad price. That is the intended failure mode, and the escrow stays with the user.
-* **The mirrored price is as fresh as the last log.** A venue that moves without emitting `Sync`
-  (an implementation that mutates reserves silently) would be mispriced. `PulsePool` always emits.
-* **The 10% deviation band is a heuristic**, chosen for the demo's two venues. A production version
-  would use a TWAP of each venue's own logs as the reference.
-* **Reactive gas is real money.** `react()` is billed in REACT per log; the demo subscribes to two
-  venues, which is cheap but not free. `pause()` unsubscribes everything, so an idle deployment costs
-  nothing.
-* **Testnet only.** Both tokens are mintable play money; the venue fee and the pool depth are
-  chosen for a readable demo, not for realism.
-* **Paying for execution is stateful, and getting it wrong is silent.** The system contract charges
-  the reactive contract per notification; a contract that runs out of reserves accrues *debt*, and
-  **any outstanding debt stops `react()` being called at all** — the contract goes quiet rather than
-  failing loudly. On Lasna the base fee is a flat 100 gwei, so a deploy costs ~0.32 lREACT and each
-  `react()` ~0.01–0.03 lREACT. Fund it with `depositTo(address)` on the system contract
-  (`0x8888…8888`), which clears debt before it credits reserves; a plain transfer to the contract
-  only raises its balance, and a balance alone does not clear debt. We hit this exact trap during the
-  recorded run (the rule event was dropped while the contract was in debt) and documented the fix in
-  `docs/SUBMISSION.md`; `ops/deploy.py` now checks the contract's balance before every stage.
-
-## 9. Test report
-
-`forge test` — 79 passing, 0 failing (see [`TEST_REPORT.md`](TEST_REPORT.md) for the full list).
-Coverage highlights:
-
-* `PulseMath` — price/quote formulas against hand-computed expectations, revert paths, fuzz checks
-  that a swap can never drain a reserve and that `sqrt` is a true floor.
-* `PulsePool` — LP accounting (including the locked minimum), proportional add/remove, slippage and
-  deadline reverts, event payload equality, fuzz that `k` never decreases.
-* `PositionGuard` — escrow accounting, free-vs-locked balance, rule lifecycle, both authentication
-  guards, slippage failure leaving the position intact, pause behaviour.
-* `PulseGuardReactive` — subscriptions, mirror updates, unknown-venue and chain-mismatch rejection,
-  rule mirroring and cap, trigger firing with the exact computed `minOut`, cooldown, retry, re-arm,
-  settlement on `RuleProtected`, terminal `RuleFailed`, anomaly filtering, cursor rotation, pause, and
-  a fuzz pass over random reserves.
-
-## 10. What is not done yet
-
-Registration and submission on DoraHacks are intentionally **not** done: they require the entrant's
-own account and consent. Everything else a submission needs — a public repository (MIT, open source),
-seven deployed addresses, the three transaction hashes, the latency record, the control run and the
-video — is in this folder and reproducible with `make deploy seed arm control trigger latency video`.
+MIT licensed. No server, no key, no off-chain component runs anywhere.

@@ -41,6 +41,9 @@ library PulseMath {
         if (feeBps_ >= BPS) revert InvalidFee();
         if (reserveIn_ == 0 || reserveOut_ == 0) revert ZeroReserve();
         if (reserveIn_ > MAX_RESERVE || reserveOut_ > MAX_RESERVE) revert ReserveTooLarge();
+        // The input is bounded too: `inWithFee * reserveOut` is the largest intermediate in this library,
+        // and an unbounded input is exactly the value that makes it overflow.
+        if (amountIn_ > MAX_RESERVE) revert ReserveTooLarge();
 
         uint256 inWithFee = amountIn_ * (BPS - feeBps_);
         out_ = (inWithFee * reserveOut_) / (reserveIn_ * BPS + inWithFee);

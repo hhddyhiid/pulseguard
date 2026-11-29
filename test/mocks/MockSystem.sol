@@ -34,6 +34,7 @@ contract MockSystem {
     uint256 public lastCallbackMinOut;
     uint256 public lastCallbackTriggerPrice;
     uint256 public lastCallbackNonce;
+    uint256 public lastCallbackDecidedAt;
     uint256 public subscribeCalls;
     uint256 public unsubscribeCalls;
 
@@ -88,21 +89,22 @@ contract MockSystem {
             Request({chainId: config_.chainId, recipient: config_.recipient, gasLimit: config_.gasLimit, payload: config_.payload})
         );
 
-        // Decode the static arguments of `protect(address,address,uint256,uint256,uint256)` so tests and the
-        // local demo can assert on them without re-implementing ABI decoding.
+        // Decode the static arguments of `protect(address,address,uint256,uint256,uint256,uint256)` so tests
+        // and the local demo can assert on them without re-implementing ABI decoding.
         bytes memory payload = config_.payload;
-        if (payload.length == 4 + 5 * 32) {
-            bytes memory args = new bytes(5 * 32);
+        if (payload.length == 4 + 6 * 32) {
+            bytes memory args = new bytes(6 * 32);
             for (uint256 i = 0; i < args.length; i++) {
                 args[i] = payload[i + 4];
             }
-            (address sender_, address user_, uint256 minOut_, uint256 price_, uint256 nonce_) =
-                abi.decode(args, (address, address, uint256, uint256, uint256));
+            (address sender_, address user_, uint256 minOut_, uint256 price_, uint256 nonce_, uint256 decidedAt_) =
+                abi.decode(args, (address, address, uint256, uint256, uint256, uint256));
             sender_ = sender_;
             lastCallbackUser = user_;
             lastCallbackMinOut = minOut_;
             lastCallbackTriggerPrice = price_;
             lastCallbackNonce = nonce_;
+            lastCallbackDecidedAt = decidedAt_;
         }
     }
 
@@ -126,6 +128,10 @@ contract MockSystem {
 
     function lastRequest() external view returns (Request memory) {
         return requests[requests.length - 1];
+    }
+
+    function requestAt(uint256 index_) external view returns (Request memory) {
+        return requests[index_];
     }
 
     /// @notice Test-only: deliver a log record to a reactive contract as if the network had.

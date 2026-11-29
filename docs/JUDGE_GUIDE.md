@@ -1,74 +1,77 @@
 # A judge's two-minute path through PulseGuard
 
-Everything here is on public testnets and needs no wallet, no key and no setup.
+Everything here is on public testnets and needs no wallet, no key, no setup. Every number in this file is
+generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`.
 
 ## 1. Look at the loop that ran (30 s)
 
 | Step | What to look for | Link |
 | --- | --- | --- |
-| Origin | `swapExactIn` on the ALPHA pool: 1 mWETH sold, ALPHA's quote moves 2,500 → 2,067 USDC/WETH | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75) |
-| Reactive | `trigger(contract_, log_)` on Lasna: the input carries the origin log, the call tree shows `requestCallback` to the guard, and the callback lifecycle goes Requested → Relayed → Sent → Included → Confirmed → Posted | [Reactscan tx](https://lasna.reactscan.net/tx/0x3d07cb22e4014fdb08263bc8734d99b6eb9ba6dc113a56afd753dd10b175021f) |
-| Callback | `deliverCallback` from the callback proxy: the guard sells 2 mWETH, receives 4,029.69 mUSDC, pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x39593f5f1e59f99181d98b23841e9e7b9702490d62c0a285207492566b73fa20) |
+| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the armed stop of 2,400 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20) |
+| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0xadc5ac244919c3c8393a505fd3fa7386224ec68857a3f7f349a2b9e5a0bc3996) |
+| Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c) |
 
-The three blocks are 65,103,220 → Lasna 9,523,831 → 65,103,228: eight Base blocks at 200 ms, ≈1.6 s
-from trade to protection. `evidence.json` holds the same record in machine-readable form.
+Blocks 65149675 → Lasna 9532433 → 65149681: 6 Base
+blocks at 200 ms, **1.20 s** from the trade to the payment. The explorer's millisecond timestamps for the same two blocks are 1200 ms apart.
+
+The guard's own event in the callback transaction is the record: `amountIn` 2.00 mWETH,
+`amountOut` 4,529.43 mUSDC, `minOut` 4,484.14 mUSDC, `triggerPrice`
+2,325.97, `nonce` 3. The fill cleared the floor it was promised.
 
 ## 2. Check that it is selective, not "anything fires" (20 s)
 
-The control run dumped 5 mWETH into the *second* venue (BETA) first. BETA then quoted more than 10%
-away from the execution venue, the reactive contract classified it as an anomaly, kept quoting ALPHA,
-and `fires()` stayed at 0 while the rule stayed armed. The trigger was then sent to ALPHA and produced
-exactly one fire. Both transactions are in `deployments.json` (`controls`, `triggers`).
+The control run dumped 5 mWETH into the *second* venue first. That quote fell to
+2,221.59 — 11.2% away from the execution venue and
+**below** the 2,400 stop, so a naive "cheapest quote" implementation would have fired every armed rule.
+`fires()` stayed at 8 before and 8 after the round trip, and the reactive
+contract emitted `VenueAnomaly` about the manipulated venue
+(0x87146c34324be258fb667182e971d6102ca40e02bbc4edd82e03070de9f65391). Both transactions are in `deployments.json`.
 
 ## 3. Confirm the mirror is real state, not a pass-through (20 s)
 
-Read the reactive contract on Lasna (any block explorer or `cast`):
+Read the reactive contract on Lasna (any explorer or `cast`):
 
 ```
-venuesLength()        -> 2
+venuesLength()          -> 2
 venueAt(0).usdcReserve, .wethReserve   -> the reserves it last read from the origin logs
-rulesLength()         -> 1
-ruleAt(0)             -> {user, 2 mWETH, stop 2,100, status 3 (Done)}
-currentTriggerPrice() -> 2,214.9 USDC/WETH   (after the protection swap moved ALPHA)
-fires()               -> 1
+rulesLength()           -> 0     (the settled rule freed its slot)
+currentTriggerPrice()   -> the execution venue's own mirrored quote
+fires()                 -> 9   (this run's request is the last one; the counter also counts the
+                                     earlier attempts this deployment made on the way here)
 ```
 
-The price is arithmetic over reserves it mirrored itself; the `minOut` in the callback payload
-(`0xedc94d54` = 3,989.39 mUSDC) was computed from those reserves at fire time, which is why the
-actual fill (4,029.69) cleared it.
+
+The price is arithmetic over reserves it mirrored itself, the `minOut` in the callback payload was computed
+from those reserves at fire time, and the rule table is empty because the protection settled it.
 
 ## 4. Read the code in the order the work happens (40 s)
 
-1. `src/reactive/PulseGuardReactive.sol` — `react()` dispatch on `topic0`, the reserve mirror with the
-   6-vs-18 decimal normalisation, the rule table with a rotating cursor, the slippage floor
-   `amountOut = f·in·R_out/(R_in + f·in)`, the per-rule state machine (`Armed → Pending → Done/Failed`)
-   with cooldown and retry.
-2. `src/guard/PositionGuard.sol` — escrow, the two authentication modifiers
-   (`onlyServiceProvider` + `onlyCallbackSender`), and the failure path that keeps the position when
-   the swap would breach slippage.
-3. `src/amm/PulsePool.sol` — the venue; every trade emits `Swap` carrying post-trade reserves.
-4. `test/` — 79 tests, including the adversarial ones: forged callback sender, stale rule, cooldown,
-   dead callback retry, anomaly filter, fuzz over random reserves.
+1. `src/reactive/PulseGuardReactive.sol` — `react()` dispatch, the reserve mirror (decimals, bounds,
+   watermark, invalidated quotes), the anomaly report, the rule table with a rotating cursor, the floor
+   `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the state machine.
+2. `src/guard/PositionGuard.sol` — escrow, the two authentication modifiers, then the checks that make the
+   paying chain the authority: rule version, decision age measured from the trigger, the venue's own spot
+   price, the user's own slippage floor, atomic payout.
+3. `src/amm/PulsePool.sol` — the venue; every trade emits `Swap` carrying the post-trade reserves.
+4. `test/` — 0 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
+   their own events be the only channel between them (cancel, re-arm, a late callback, a manipulated venue).
 
 ## 5. Reproduce it (optional)
 
-```
-export PATH=/workspace/bin:$PATH     # forge/cast live outside the default PATH in our box
-make build test          # 79 tests
-make local               # anvil: the whole loop without any testnet
-python3 ops/deploy.py check && make deploy seed arm && python3 ops/deploy.py sync
-make control             # BETA dump: fires() must not move
-make trigger latency     # ALPHA dump: the real loop + the evidence file
+```bash
+make verify      # build + 0 tests + the whole loop, including the control, on a local chain
 ```
 
-`ops/deploy.py` is idempotent: it caches every address and hash in `deployments.json` and skips what
-already landed, so a half-finished run can be resumed instead of duplicated.
+`make verify` needs only Foundry. The testnet path is in the README (it needs testnet tokens, which is the
+only reason it is not part of `make verify`).
 
 ## What we would tell a judge we are least sure about
 
 * The 10% deviation band and the fee assumptions are demo choices, not research results.
-* `minOut` protects the price of the exit, not the depth of the venue: a thin pool fails the
-  protection rather than filling badly, which is the intended behaviour but not a solution to
-  liquidity.
-* The latency is measured from block timestamps, which are second-granular here; the honest statement
-  is "same second to Reactive, 1.6 s end to end by block distance" rather than precision we cannot prove.
+* A stop is judged (and filled) at the execution venue only; with two venues a genuine single-venue crash
+  and a manipulation of that same venue cannot be told apart, and defending the venue itself needs an
+  independent reference we do not claim to have.
+* Latency is block distance on 200 ms blocks, cross-checked with the explorer's millisecond timestamps;
+  the reactive leg cannot be split finer than that from chain data alone.
+* The mirrored rule table is a shared resource (32 rules, guard capped at 28); a griefer can fill it with
+  dust. Production would charge rent per slot.

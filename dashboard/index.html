@@ -149,6 +149,10 @@
         <tr><th>Escrow</th><td class="mono" id="escrow">—</td></tr>
         <tr><th>Free balance</th><td class="mono" id="free">—</td></tr>
         <tr><th>Stop price</th><td class="mono" id="stopPrice">—</td></tr>
+        <tr><th>Your tolerance</th><td class="mono" id="tolerance">—</td></tr>
+        <tr><th>Refused attempts</th><td class="mono" id="attempts">—</td></tr>
+        <tr><th>Venue's own price</th><td class="mono" id="venueSpot">—</td></tr>
+        <tr><th>Rules armed here</th><td class="mono" id="activeRules">—</td></tr>
         <tr><th>Rule status</th><td><span id="ruleState" class="state s-none">—</span></td></tr>
         <tr><th>Execution venue</th><td class="mono" id="execPool">—</td></tr>
       </table>
@@ -215,6 +219,8 @@ const SELECTORS = {
   execPool: "0x7678f330",
   guard: "0x7ceab3b1",
   paused: "0x5c975abb",
+  venueSpotPrice: "0xb2ff8ef0",
+  activeRules: "0x3f88b03e",
 };
 
 const RPC = {
@@ -313,7 +319,7 @@ async function refresh() {
       const user = "0x" + w[0].slice(24);
       const amount = toBig(w[1]);
       const stop = toBig(w[2]);
-      const state = Number(toBig(w[4])); // user, amount, stop, nonce, status, pendingUntil
+      const state = Number(toBig(w[5])); // user, amount, stop, nonce, slippage, status, pendingUntil
       if (state === 1) armed += 1;
       rows.push(`<tr><td class="mono">${short(user)}</td><td class="mono">${fmt18(amount)} mWETH</td>
         <td class="mono">${fmt18(stop)}</td><td><span class="state ${STATE_CLASS[state]}">${STATE[state]}</span></td></tr>`);
@@ -328,25 +334,39 @@ async function refresh() {
       call("base", D.guard, SELECTORS.freeBalance + pad(user)),
       call("base", D.guard, SELECTORS.ruleOf + pad(user)),
     ]);
+    // Rule { amountWeth, stopPrice, nonce, maxSlippageBps, attempts, active, executed, updatedAt }
     const rw = words(rule);
     const stopPrice = toBig(rw[1]);
     const nonce = toBig(rw[2]);
-    const active = toBig(rw[3]) === 1n;
-    const executed = toBig(rw[4]) === 1n;
+    const userTolerance = Number(toBig(rw[3]));
+    const attempts = Number(toBig(rw[4]));
+    const active = toBig(rw[5]) === 1n;
+    const executed = toBig(rw[6]) === 1n;
     document.getElementById("escrow").textContent = fmt18(toBig(words(escrow)[0])) + " mWETH";
     document.getElementById("free").textContent = fmt18(toBig(words(free)[0])) + " mWETH";
     document.getElementById("stopPrice").textContent = stopPrice ? fmt18(stopPrice) : "—";
+    document.getElementById("tolerance").textContent = stopPrice ? userTolerance + " bps" : "—";
+    document.getElementById("attempts").textContent = stopPrice ? attempts : "—";
     const badge = document.getElementById("ruleState");
     const state = active ? 1 : executed ? 3 : 0;
     badge.className = "state " + STATE_CLASS[state];
     badge.textContent = active ? "ARMED" : executed ? "EXECUTED" : "IDLE";
+
+    const [spotRaw, activeRaw] = await Promise.all([
+      call("base", D.guard, SELECTORS.venueSpotPrice),
+      call("base", D.guard, SELECTORS.activeRules),
+    ]);
+    const spot = toBig(words(spotRaw)[0]);
+    document.getElementById("venueSpot").textContent =
+      spot === (1n << 256n) - 1n ? "unavailable" : fmt18(spot);
+    document.getElementById("activeRules").textContent = Number(toBig(words(activeRaw)[0]));
 
     const paused = await call("lasna", D.reactive, SELECTORS.paused);
     const status = document.getElementById("status");
     const isPaused = toBig(words(paused)[0]) === 1n;
     status.className = "pill" + (isPaused ? "" : " live");
     status.innerHTML = `<span class="dot" style="background:${isPaused ? "#ff7a8a" : "#7ef0b3"}"></span>` +
-      (isPaused ? "PAUSED" : "LIVE · subscribed to 8 logs");
+      (isPaused ? "PAUSED" : "LIVE · subscribed to 11 logs");
 
     await loadEvidence();
     document.getElementById("tick").textContent = "· updated " + new Date().toLocaleTimeString();

@@ -1,32 +1,55 @@
 {
-  "alpha_liquidity": "0x0aacab9d40899923c54ae35334ff5c5aea4d09347d17ebb25ae116932680a70e",
-  "alpha_pool": "0x0B9D73549DCfBa123ff7F13C360687Fb5f79b8D8",
-  "base_usdc": "0x9d614AfdD75434E29bfF6cc18DFa84757416F521",
-  "base_weth": "0xBBbE0902f207B5DAE0580c43578F4a8b55682F6D",
-  "beta_liquidity": "0x2ce413397b05622dcd322b25a94c1bb390fb9eadc8df614b3bc47fdea191bb7e",
-  "beta_pool": "0x0aC07B3A2ebeBc6D8FA6429eDE6D3ceDC5D5c3a4",
+  "alpha_liquidity": "0x9e2cc4de413676f1abc555f43b01efcd524bc7de62d5ebb8def17b941991bdb8",
+  "alpha_pool": "0xDfB5Ae44a180b199Ac26CfE3D4646db048423889",
+  "base_usdc": "0x1B994732791cCbD05FAfb051DA3656c41e103292",
+  "base_weth": "0x82456e4B428faC804c368cfcCCbeb558e2abf632",
+  "beta_liquidity": "0x64ae1b6cad6734cac867f05f0b8498cc82b833ea7767863a0e9e5ea44cc5a44d",
+  "beta_pool": "0x4C9eb4A7c51e6B981C344cb36fc0f3A3100c117F",
+  "controlRuns": [
+    {
+      "alphaPrice": 2502968577097705249252,
+      "anomaly": {
+        "block": 9532397,
+        "originTx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d",
+        "price": 2221590762932157388195,
+        "referencePrice": 2502968577097705249252,
+        "tx": "0x87146c34324be258fb667182e971d6102ca40e02bbc4edd82e03070de9f65391"
+      },
+      "betaPrice": 2221590762932157388195,
+      "betaRestored": 2502533930712896632183,
+      "deviationBps": 1124,
+      "firesAfter": 8,
+      "firesBefore": 8,
+      "firesFinal": 8,
+      "resolved": "no callback",
+      "step": "beta dump",
+      "stopPrice": 2400000000000000000000,
+      "tx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d"
+    }
+  ],
   "controls": [
-    "0x50c3f2985041335cc7d7e084312acbaaeebc312ac4dbcd6abb00f3930e06931c",
-    "0x13505a5a409c84bfc814a32a2d583a0308e5549da99651fde781f13afaa94e29",
-    "0x2688761492d7994d7ef436ece2409827bd8dfa6a3e611220dee79952a7b5a875",
-    "0x166cb3e9cc62fb4adff0fa5bbe95cd43292c20786cb7350e89373001e0241dfc",
-    "0x865c3622cd1b3db8c19615ff3aeab605675769a807669f97c53dc48d13611a4f",
-    "0x1019627eb70aba3cf04b6bc13a60aa9e676679484672ca470930ff9f7d1031df"
+    {
+      "step": "beta dump",
+      "tx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d"
+    },
+    {
+      "step": "beta rebalance",
+      "tx": "0xa6dc120ab24ca7e34a0384b5f1437a5b17b6d9c90350e08f724e51de7a6a9c4a"
+    }
   ],
-  "destination": "0x9d4d3a2b91f6c7b24f2916742106691e9c84a7c568940cb16849a45bd2e31db9",
-  "exec_pool": "0x870ed9ec6c3cfbe41668dbc7c0d4c4a95c51c62289f907d4633a909485544045",
-  "guard": "0x8361Fa3043472Eb0539cEe07cf4a4f577eA94a54",
-  "guard_pool": "0x9f39f13f16ce24218eead4ab00afad57d1845a26a9bda0877a12af1e287feee8",
-  "position_funded": "0x43b651fe37e56563c1f5d55f5379a19bea1e9739aeba22e6dba6c08008ca189a",
-  "reactive": "0x64e11badE4132fF383539Ea3472c0AfC6e2531aB",
-  "rule": "0x2a56732ba378af481671c45e20c0b9c2c1bdc1e45f7f560090fc4230cd6ff095",
-  "rule_stop_price": "2100",
+  "destination": "0x83857a851d2a901321f19460a21410cb97e352a49171aea8727dd02c793b94e0",
+  "exec_pool": "0x631105f3bd736a02a5a9479c1ab4943fc385dae12f96bb50044acdb76348c5ba",
+  "guard": "0xA0922158ae46b6EEa013885f4ed41Bb1F6860325",
+  "position_funded": "0x09f5b2ef4b8507d8c2b9ac273ff1af8484bf1068a35e7b372c189923086b80bb",
+  "reactive": "0x9189e59810b25ec585578f44dff5f11194fb646e",
+  "reactive_deploy_tx": "0x691cffdfec7cb22872d962634ce4b47612381c8526f626447e1623e0f4eab07e",
+  "rule": "0x0042776aa3921d44d9b8773b63f94670088e2081040f84e3cedc9386448f964a",
+  "rule_slippage_bps": 150,
+  "rule_stop_price": 2400000000000000000000,
   "triggers": [
-    "0x574125c709e6193a8b5011de4fdc644d8547850c82ede00ae8c850f264c804a4",
-    "0xf46b87c2289bd346d4631a20e60b98bd526ca880b371c10b8e7038165225527a",
-    "0xdb180701918f7acd2190cf7d4dc966c62e017ff41d79341e2c79e72410081d75"
+    "0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20"
   ],
-  "user": "0x9727D5C6F0c31F3d6e1f9DeB4aA370612D8141f3",
-  "venue_alpha": "0xac87488437cc72f9cfdce510368b8e5c819fe432f3aa1e896e4559e0f49d2528",
-  "venue_beta": "0x242795307e076570531a8a2bf20475340a3efd5083a257afaab6f009901bff30"
+  "user": "0xe924e8e4Cbfe53252848fBE40e6BBF750CCB6842",
+  "venue_alpha": "0x4a451b7e8c75673c3959c359957b95a694cf5e67a5d56b0dc49397d27d72affd",
+  "venue_beta": "0x07389b5157231a6abc9d79801077808089a8392c6d8b9267f6a951944a13e647"
 }
