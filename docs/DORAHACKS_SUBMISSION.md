@@ -21,8 +21,11 @@ Reactive Network · DeFi · Base · Cross-chain · Solidity
 **GitHub**
 https://github.com/hhddyhiid/pulseguard
 
-**Video (direct .mp4)**
-https://github.com/hhddyhiid/pulseguard/raw/main/demo.mp4
+**Video (direct .mp4, served as video/mp4)**
+https://check.amerb.com/pulseguard/pulseguard-demo.mp4
+
+(The same file also sits in the repository at `demo.mp4`; the DoraHacks form rejected the GitHub raw URL,
+which GitHub serves as `application/octet-stream`, so the hosted copy is the one submitted.)
 
 ## Organizer questions
 

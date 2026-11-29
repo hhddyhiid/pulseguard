@@ -12,6 +12,7 @@ Sources of truth:
 
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -214,13 +215,20 @@ def card_architecture(dep, ev):
 
 
 def test_count():
-    """The number on screen is the number in the report the tests wrote, never a typed-in constant."""
+    """The number on screen is the number in the report the tests wrote, never a typed-in constant.
+
+    The headline is "**105 passed / 0 failed** (105 tests)", so the bold markers sit against the digits;
+    match the "<n> passed" phrase instead of tokenising, or every markdown-adjacent number reads as 0.
+    """
     path = os.path.join(ROOT, "TEST_REPORT.md")
     try:
         with open(path) as handle:
             head = handle.read(400)
-        for token in head.replace("|", " ").replace(",", " ").split():
-            if token.isdigit() and int(token) > 20:
+        m = re.search(r"(\d+)\s+passed", head)
+        if m:
+            return int(m.group(1))
+        for token in re.findall(r"\d+", head):
+            if int(token) > 20:
                 return int(token)
     except OSError:
         pass
