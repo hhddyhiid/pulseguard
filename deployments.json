@@ -1,55 +1,57 @@
 {
-  "alpha_liquidity": "0x9e2cc4de413676f1abc555f43b01efcd524bc7de62d5ebb8def17b941991bdb8",
-  "alpha_pool": "0xDfB5Ae44a180b199Ac26CfE3D4646db048423889",
-  "base_usdc": "0x1B994732791cCbD05FAfb051DA3656c41e103292",
-  "base_weth": "0x82456e4B428faC804c368cfcCCbeb558e2abf632",
-  "beta_liquidity": "0x64ae1b6cad6734cac867f05f0b8498cc82b833ea7767863a0e9e5ea44cc5a44d",
-  "beta_pool": "0x4C9eb4A7c51e6B981C344cb36fc0f3A3100c117F",
+  "alpha_liquidity": "0xaac4d18caecc0ae848685ca1deb9cad818970b2a603d11451f3ea7c3c3faae07",
+  "alpha_pool": "0xAd112b78A9A84d3cC288e5507E5c4F97942f079a",
+  "base_usdc": "0xE98CBfc3007e6C89186517c95973b72475222c71",
+  "base_weth": "0x4033C928c2D9Bd1Ffb24Add5235A9e116eeC1Cb4",
+  "beta_liquidity": "0x5e60780275cd6bda9b2e82ca44559110cf3b3dcdf622f05daa0d16133f47dd8c",
+  "beta_pool": "0xB9e932Ac5e847814954775F040062627127A9303",
+  "callback_gas_limit": "0x43e915632cc4b633285b2acbc243a2e63f70399af153334891da3955473f8af8",
   "controlRuns": [
     {
-      "alphaPrice": 2502968577097705249252,
+      "alphaPrice": 2163784415674418604651,
+      "alphaRestored": 2499477474424596563720,
       "anomaly": {
-        "block": 9532397,
-        "originTx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d",
-        "price": 2221590762932157388195,
-        "referencePrice": 2502968577097705249252,
-        "tx": "0x87146c34324be258fb667182e971d6102ca40e02bbc4edd82e03070de9f65391"
+        "block": 9538246,
+        "namedPool": "0xB9e932Ac5e847814954775F040062627127A9303",
+        "originTx": "0x26ec356db281e18431eb88f1ef08594858ec4fbb819907636fc7041a5405d7a2",
+        "price": 2500000000000000000000,
+        "referencePrice": 2163784415674418604651,
+        "tx": "0x8f365c57dd27e1c99fe58684b67c120bbf7728fe9309a3b6947e4d0a9a67db59"
       },
-      "betaPrice": 2221590762932157388195,
-      "betaRestored": 2502533930712896632183,
-      "deviationBps": 1124,
-      "firesAfter": 8,
-      "firesBefore": 8,
-      "firesFinal": 8,
+      "betaPrice": 2500000000000000000000,
+      "deviationBps": 1344,
+      "firesAfter": 0,
+      "firesBefore": 0,
+      "firesFinal": 0,
       "resolved": "no callback",
-      "step": "beta dump",
+      "step": "alpha dislocation",
       "stopPrice": 2400000000000000000000,
-      "tx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d"
+      "tx": "0x26ec356db281e18431eb88f1ef08594858ec4fbb819907636fc7041a5405d7a2"
     }
   ],
   "controls": [
     {
-      "step": "beta dump",
-      "tx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d"
+      "step": "alpha dislocation",
+      "tx": "0x26ec356db281e18431eb88f1ef08594858ec4fbb819907636fc7041a5405d7a2"
     },
     {
-      "step": "beta rebalance",
-      "tx": "0xa6dc120ab24ca7e34a0384b5f1437a5b17b6d9c90350e08f724e51de7a6a9c4a"
+      "step": "alpha_pool rebalance",
+      "tx": "0xfc6793cd2e352656e253aea3a206043624a8df42956a78aa94d53d8d9431472a"
     }
   ],
-  "destination": "0x83857a851d2a901321f19460a21410cb97e352a49171aea8727dd02c793b94e0",
-  "exec_pool": "0x631105f3bd736a02a5a9479c1ab4943fc385dae12f96bb50044acdb76348c5ba",
-  "guard": "0xA0922158ae46b6EEa013885f4ed41Bb1F6860325",
-  "position_funded": "0x09f5b2ef4b8507d8c2b9ac273ff1af8484bf1068a35e7b372c189923086b80bb",
-  "reactive": "0x9189e59810b25ec585578f44dff5f11194fb646e",
-  "reactive_deploy_tx": "0x691cffdfec7cb22872d962634ce4b47612381c8526f626447e1623e0f4eab07e",
-  "rule": "0x0042776aa3921d44d9b8773b63f94670088e2081040f84e3cedc9386448f964a",
+  "destination": "0x1d4501e4799233a601913487c377d9d33426d8df4e18e43b77a3fad68e589038",
+  "exec_pool": "0x317ba017ad35fe900b79929d0d78eb1e463fb816b430ed3280a8fa49be7166d7",
+  "guard": "0x6d8B71194950dBeE26518AD5FCF754D52a3B4509",
+  "position_funded": "0xc06656a136457c4f029cc03985162c62cc50aa647792c93da963267890623ae6",
+  "reactive": "0x59Dd132926877171388786c1D52dbaa5f2D9661C",
+  "rule": "0x46017707e9892989eab815a36e96a85eb631c35bb5eacf8b1e14652a99e35a8f",
+  "rule_min_out_absolute": 4280118056,
   "rule_slippage_bps": 150,
   "rule_stop_price": 2400000000000000000000,
   "triggers": [
-    "0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20"
+    "0xcb88fbb19217e6376c669c0b866856ffef671a7acdaa46f15c45a658fdd17720"
   ],
   "user": "0xe924e8e4Cbfe53252848fBE40e6BBF750CCB6842",
-  "venue_alpha": "0x4a451b7e8c75673c3959c359957b95a694cf5e67a5d56b0dc49397d27d72affd",
-  "venue_beta": "0x07389b5157231a6abc9d79801077808089a8392c6d8b9267f6a951944a13e647"
+  "venue_alpha": "0x94c96d1cae07b9de826fbcdd46e99d73684788d03b371446da60d3eefe475b43",
+  "venue_beta": "0x6a7837c8f4f426c5bf6740e56c40a7a2627e91efaa3fe45d41e0a58129c635e2"
 }

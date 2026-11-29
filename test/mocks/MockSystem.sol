@@ -29,14 +29,22 @@ contract MockSystem {
     Subscription[] public subscriptions;
     Request[] public requests;
     uint256 public activeSubscriptions;
-    /// @notice Last `protect(address,address,uint256,uint256,uint256)` payload, decoded for inspection.
+    /// @notice Last decoded `protect(...)` payload, for inspection.
     address public lastCallbackUser;
     uint256 public lastCallbackMinOut;
     uint256 public lastCallbackTriggerPrice;
     uint256 public lastCallbackNonce;
+    uint256 public lastCallbackAttemptId;
+    uint256 public lastCallbackObservedAt;
     uint256 public lastCallbackDecidedAt;
+    /// @notice Last decoded `abandon(...)` payload, for inspection.
+    address public lastAbandonUser;
+    uint256 public lastAbandonNonce;
+    uint256 public abandonRequests;
     uint256 public subscribeCalls;
     uint256 public unsubscribeCalls;
+    /// @notice Test-only: the scheduler refuses every callback naming this user (see setRevertFor).
+    mapping(address => bool) public schedulerRefuses;
 
     function subscribe(
         uint256 chainId_,
@@ -84,28 +92,62 @@ contract MockSystem {
         }
     }
 
-    function requestCallbackV_1_0(ISystemContract.CallbackConfiguration_V_1_0 memory config_) external {
-        requests.push(
-            Request({chainId: config_.chainId, recipient: config_.recipient, gasLimit: config_.gasLimit, payload: config_.payload})
-        );
+    /// @notice Test-only: make the scheduler refuse the callback for one user, to prove the failure is
+    /// isolated to that rule instead of unwinding the whole reaction.
+    function setRevertFor(address user_, bool refuse_) external {
+        schedulerRefuses[user_] = refuse_;
+    }
 
-        // Decode the static arguments of `protect(address,address,uint256,uint256,uint256,uint256)` so tests
-        // and the local demo can assert on them without re-implementing ABI decoding.
+    function requestCallbackV_1_0(ISystemContract.CallbackConfiguration_V_1_0 memory config_) external {
         bytes memory payload = config_.payload;
-        if (payload.length == 4 + 6 * 32) {
-            bytes memory args = new bytes(6 * 32);
+
+        // protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256): six addresses/words
+        // after the selector, so the static payload is 4 + 8 * 32 bytes.
+        if (payload.length == 4 + 8 * 32) {
+            bytes memory args = new bytes(8 * 32);
             for (uint256 i = 0; i < args.length; i++) {
                 args[i] = payload[i + 4];
             }
-            (address sender_, address user_, uint256 minOut_, uint256 price_, uint256 nonce_, uint256 decidedAt_) =
-                abi.decode(args, (address, address, uint256, uint256, uint256, uint256));
-            sender_ = sender_;
+            (
+                ,
+                address user_,
+                uint256 minOut_,
+                uint256 price_,
+                uint256 nonce_,
+                uint256 attemptId_,
+                uint256 observedAt_,
+                uint256 decidedAt_
+            ) = abi.decode(args, (address, address, uint256, uint256, uint256, uint256, uint256, uint256));
+            if (schedulerRefuses[user_]) revert("scheduler refused");
             lastCallbackUser = user_;
             lastCallbackMinOut = minOut_;
             lastCallbackTriggerPrice = price_;
             lastCallbackNonce = nonce_;
+            lastCallbackAttemptId = attemptId_;
+            lastCallbackObservedAt = observedAt_;
             lastCallbackDecidedAt = decidedAt_;
+        } else if (payload.length == 4 + 3 * 32) {
+            // abandon(address,address,uint256)
+            bytes memory args = new bytes(3 * 32);
+            for (uint256 i = 0; i < args.length; i++) {
+                args[i] = payload[i + 4];
+            }
+            (, address user_, uint256 nonce_) = abi.decode(args, (address, address, uint256));
+            // An abandonment is recorded separately: `requests` is the ledger of *protection* callbacks.
+            lastAbandonUser = user_;
+            lastAbandonNonce = nonce_;
+            abandonRequests++;
+            return;
         }
+
+        requests.push(
+            Request({
+                chainId: config_.chainId,
+                recipient: config_.recipient,
+                gasLimit: config_.gasLimit,
+                payload: config_.payload
+            })
+        );
     }
 
     function requestCallback(ISystemContract.CallbackVersion, bytes memory) external pure {

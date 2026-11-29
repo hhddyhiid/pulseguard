@@ -243,31 +243,35 @@ def main():
         send(weth, "approve(address,uint256)", guard, POSITION * 10**18)
         send(guard, "fund(uint256)", POSITION * 10**18)
         rule_tx = send(guard, "registerRule(uint256,uint256,uint16)", POSITION * 10**18, STOP * 10**18, 150)
-        fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256,uint16,uint256)"),
+        fire(reactive, CHAIN, guard, topic("RuleRegistered(address,uint256,uint256,uint256,uint16,uint256,uint256)"),
              int(DEPLOYER, 16),
-             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(150) + word(int(time.time())))
+             "0x" + word(POSITION * 10**18) + word(STOP * 10**18) + word(1) + word(150) + word(0)
+             + word(int(time.time())))
         print(f"rule armed at {STOP:,} USDC/WETH      tx {rule_tx}")
         print(f"mirrored rules            {one(reactive, 'rulesLength()')}")
         print(f"live price                {one(reactive, 'currentTriggerPrice()') / 1e18:,.2f} USDC/WETH")
         print()
 
-        # --- 0. control: a manipulated second venue must not fire --------------------------------
-        beta_before = words(call(beta, "getReserves()"))[:2]
-        send(beta, "swapExactIn(address,uint256,uint256,address,uint256)",
-             weth, 5 * 10**18, 0, TRADER, deadline, key=TRADER_KEY)
-        beta_after = words(call(beta, "getReserves()"))[:2]
-        _publish_swap(reactive, beta, weth, beta_before, beta_after)
-        beta_price = _price(beta, weth, usdc)
+        # --- 0. control: a single manipulated venue must not fire ---------------------------------
+        # The execution venue itself is pushed 12% down, through the stop, while the second venue still
+        # quotes the market. That is exactly what a manipulated pool looks like, and the answer is: report
+        # it, do not sell into it.
+        alpha_before = words(call(alpha, "getReserves()"))[:2]
+        send(alpha, "swapExactIn(address,uint256,uint256,address,uint256)",
+             weth, 6 * 10**18, 0, TRADER, deadline, key=TRADER_KEY)
+        alpha_after = words(call(alpha, "getReserves()"))[:2]
+        _publish_swap(reactive, alpha, weth, alpha_before, alpha_after)
         alpha_price = _price(alpha, weth, usdc)
+        beta_price = _price(beta, weth, usdc)
         deviation = abs(beta_price - alpha_price) / alpha_price * 100
-        print(f"control: BETA dumped 5 mWETH → {beta_price:,.2f} vs ALPHA {alpha_price:,.2f} "
-              f"({deviation:.1f}% off, under the {STOP:,} stop)")
+        print(f"control: ALPHA dumped 6 mWETH → {alpha_price:,.2f} vs BETA {beta_price:,.2f} "
+              f"({deviation:.1f}% apart, under the {STOP:,} stop)")
         print(f"        rule still armed: fires={one(reactive, 'fires()')} "
               f"requests={one(SYSTEM, 'requestsLength()')} (both must be 0)")
         if one(reactive, "fires()") != 0 or one(SYSTEM, "requestsLength()") != 0:
-            raise SystemExit("control failed: a manipulated venue fired the rule")
-        _rebalance(reactive, beta, alpha, weth, usdc, deadline)
-        print(f"        BETA bought back to {_price(beta, weth, usdc):,.2f} so the trigger starts from two "
+            raise SystemExit("control failed: a single dislocated venue fired the rule")
+        _rebalance(reactive, alpha, beta, weth, usdc, deadline)
+        print(f"        ALPHA bought back to {_price(alpha, weth, usdc):,.2f} so the trigger starts from two "
               f"healthy venues")
 
         # --- 1. the trade that moves the price ---------------------------------------------------
@@ -304,8 +308,11 @@ def main():
         nonce = one(SYSTEM, "lastCallbackNonce()")
         decided_at = one(SYSTEM, "lastCallbackDecidedAt()")
         usdc_before = one(usdc, "balanceOf(address)", DEPLOYER)
-        protect_tx = send(guard, "protect(address,address,uint256,uint256,uint256,uint256)",
-                          reactive, DEPLOYER, min_out, trigger, nonce, decided_at, frm=PROXY)
+        attempt_id = one(SYSTEM, "lastCallbackAttemptId()")
+        observed_at = one(SYSTEM, "lastCallbackObservedAt()")
+        protect_tx = send(guard, "protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)",
+                          reactive, DEPLOYER, min_out, trigger, nonce, attempt_id, observed_at, decided_at,
+                          frm=PROXY)
         print(f"protect()          tx {protect_tx}")
 
         # the guard reports back; the reactive side settles the rule through the same loop. The event is
@@ -341,7 +348,7 @@ def main():
         rule = words(call(guard, "ruleOf(address)", DEPLOYER))
         print(f"mUSDC to the owner   +{(usdc_after - usdc_before) / 1e6:,.2f}")
         escrow = one(guard, "balance(address)", DEPLOYER)
-        active, executed, attempts = bool(rule[5]), bool(rule[6]), rule[4]
+        active, executed, attempts = bool(rule[6]), bool(rule[7]), rule[5]
         print(f"escrow left          {escrow / 1e18:,.2f} mWETH · rule active={active} · executed={executed} · "
               f"refused attempts={attempts}")
         if active or not executed:

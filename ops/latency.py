@@ -5,13 +5,15 @@
 
 Steps:
   1. read the origin transaction on Base Sepolia (the trade that moved the execution venue's price),
-  2. find the Lasna transaction that consumed *that* log (it must embed the origin hash),
-  3. find the callback transaction that made the guard emit `RuleProtected` for *that* decision
-     (matched on the user and the minOut the reactive side computed),
-  4. report block timestamps, the Base block distance, the explorer's millisecond timestamps when the
-     explorer exposes them, and the gas each leg cost.
+  2. find the Lasna transaction that consumed *that* log (it must embed the origin hash) and read the
+     `protect(...)` payload it asked for, argument by argument,
+  3. find the Base transaction that delivered *that exact payload* to the guard and the `RuleProtected`
+     log the guard emitted for it,
+  4. compare the two payloads field by field, and measure the loop from Base Sepolia's own millisecond
+     block stamps (`timestampMs`), with the block distance recorded beside it.
 
-Evidence is appended to evidence.json so the README and the submission form can quote it.
+Nothing here is inferred from a neighbourhood, a counter or an explorer's rounded page: every number is
+read from a receipt, a transaction input or a block header on the two chains.
 """
 
 import json
@@ -19,7 +21,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,12 +37,10 @@ EXPLORER_TX = {
     "eth": "https://sepolia.etherscan.io/tx/",
     "lasna": "https://lasna.reactscan.net/tx/",
 }
-API = {
-    "base": "https://base-sepolia.blockscout.com/api/v2",
-    "lasna": "https://lasna.reactscan.net/api/v2",
-}
 
-BASE_BLOCK_SECONDS = 0.2  # Base Sepolia produces a block every 200 ms
+BASE_BLOCK_MS = 200  # Base Sepolia produces a block every 200 ms
+
+PROTECT_ARGS = ("sender", "user", "minOut", "triggerPrice", "nonce", "attemptId", "observedAt", "decidedAt")
 
 
 def topic(signature):
@@ -52,6 +51,8 @@ def topic(signature):
 
 RULE_PROTECTED_TOPIC = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
 PROTECTION_REQUESTED_TOPIC = topic("ProtectionRequested(address,uint256,uint256,address,uint256)")
+VENUE_ANOMALY_TOPIC = topic("VenueAnomaly(address,uint256,uint256)")
+PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)")[2:10]
 
 
 def rpc(chain, method, params):
@@ -59,7 +60,7 @@ def rpc(chain, method, params):
     request = urllib.request.Request(
         RPC[chain],
         data=body,
-        headers={"Content-Type": "application/json", "User-Agent": "pulseguard-evidence/1.0"},
+        headers={"Content-Type": "application/json", "User-Agent": "pulseguard-evidence/2.0"},
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         payload = json.loads(response.read())
@@ -73,33 +74,21 @@ def decode_words(data):
     return [int(body[i:i + 64], 16) for i in range(0, len(body), 64)]
 
 
+def block_header(chain, block_number):
+    return rpc(chain, "eth_getBlockByNumber", [hex(block_number), False])
+
+
 def block_timestamp(chain, block_number):
-    block = rpc(chain, "eth_getBlockByNumber", [hex(block_number), False])
-    return int(block["timestamp"], 16), block["number"]
+    return int(block_header(chain, block_number)["timestamp"], 16)
 
 
-def rpc_ms(chain, block_number):
-    """The block's own millisecond timestamp, when the node returns one (Base does)."""
-    block = rpc(chain, "eth_getBlockByNumber", [hex(block_number), False])
-    value = block.get("timestampMs") or block.get("timestamp_ms")
-    return int(value, 16) if isinstance(value, str) else (int(value) if value else None)
-
-
-def explorer_ms(chain, block_number):
-    """Millisecond timestamp from the explorer, when it publishes one (an independent cross-check)."""
-    try:
-        with urllib.request.urlopen(f"{API[chain]}/blocks/{block_number}", timeout=20) as response:
-            payload = json.loads(response.read())
-    except (urllib.error.URLError, ValueError, TimeoutError):
+def block_timestamp_ms(chain, block_number):
+    """The block header's own millisecond stamp, when the node publishes one (Base Sepolia does)."""
+    header = block_header(chain, block_number)
+    value = header.get("timestampMs") or header.get("timestamp_ms")
+    if value is None:
         return None
-    stamp = payload.get("timestamp")
-    if not stamp:
-        return None
-    # e.g. 2026-11-29T08:55:12.000000Z
-    from datetime import datetime, timezone
-
-    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    return int(parsed.timestamp() * 1000)
+    return int(value, 16) if isinstance(value, str) else int(value)
 
 
 def tx_gas(chain, tx_hash):
@@ -113,99 +102,39 @@ def tx_gas(chain, tx_hash):
     }
 
 
-def find_protected_callback(guard, start_block, user, requested_min_out, timeout=240):
-    """The callback is the transaction that made the guard emit `RuleProtected` for *this* decision.
-
-    Matched on the user and the rule version: a version can only be protected once, whereas the floor it
-    carried may legitimately be raised at execution time (the guard never fills below its own floor).
-    """
-    deadline = time.time() + timeout
-    cursor = start_block
-    while time.time() < deadline:
-        head = int(rpc("base", "eth_blockNumber", []), 16)
-        if head >= cursor:
-            block = cursor
-            while block <= head:
-                upper = min(block + 99, head)
-                for entry in rpc(
-                    "base",
-                    "eth_getLogs",
-                    [{
-                        "address": guard,
-                        "topics": [RULE_PROTECTED_TOPIC],
-                        "fromBlock": hex(block),
-                        "toBlock": hex(upper),
-                    }],
-                ):
-                    words = decode_words(entry["data"])
-                    if len(words) < 5:
-                        continue
-                    if entry["topics"][1][-40:].lower() != user[-40:].lower():
-                        continue
-                    # The guard may raise the floor it was asked for (never lower it), so the event's
-                    # minOut is the effective one: it must be at least what the reactive side requested.
-                    if words[3] < requested_min_out:
-                        continue
-                    return entry["transactionHash"], int(entry["blockNumber"], 16), words
-                block = upper + 1
-            cursor = head + 1
-        time.sleep(2)
-    raise SystemExit("no RuleProtected log matches this decision - the protection did not execute")
-
-
-def find_fire(state, origin_tx, origin_ts, timeout=240, lookback=6000):
-    """The Lasna transaction that ran react() for this exact origin log (it must embed the hash).
-
-    Polls instead of scanning once: the reactive leg lands a second or two after the origin trade, and a
-    public RPC may lag behind its own logs for a few blocks.
-    """
-    deadline = time.time() + timeout
-    last_report = 0
-    while time.time() < deadline:
-        head = int(rpc("lasna", "eth_blockNumber", []), 16)
-        entries = rpc(
-            "lasna",
-            "eth_getLogs",
-            [{
-                "address": state["reactive"],
-                "topics": [PROTECTION_REQUESTED_TOPIC],
-                "fromBlock": hex(max(1, head - lookback)),
-                "toBlock": hex(head),
-            }],
-        )
-        for entry in reversed(entries):
-            block = int(entry["blockNumber"], 16)
-            ts, _ = block_timestamp("lasna", block)
-            if ts < origin_ts - 30:
-                continue
-            words = decode_words(entry["data"])
-            if len(words) < 4:
-                continue
-            if not tx_embeds(entry["transactionHash"], origin_tx):
-                continue
-            user = "0x" + entry["topics"][1][-40:]
-            return entry["transactionHash"], block, user, words[1], 0
-        if time.time() - last_report > 30:
-            print(f"  still looking for the Lasna leg (head {head}) ...")
-            last_report = time.time()
-        time.sleep(4)
-    raise SystemExit("no ProtectionRequested log on Lasna embeds this origin transaction")
-
-
-PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint256)")[2:10]
-
-
-def protect_args(tx_hash):
-    """The arguments of the `protect(...)` payload inside the Lasna transaction's input, or None."""
-    tx = rpc("lasna", "eth_getTransactionByHash", [tx_hash])
-    data = (tx.get("input") or "").lower()
+def _decode_at(data):
+    """The eight static arguments that follow the `protect(...)` selector inside `data`, if it is there."""
+    data = (data or "").lower()
     index = data.find(PROTECT_SELECTOR)
     if index < 0:
         return None
-    args = data[index + 8:index + 8 + 6 * 64]
-    if len(args) < 6 * 64:
+    args = data[index + 8:index + 8 + 8 * 64]
+    if len(args) < 8 * 64:
         return None
-    return [int(args[i * 64:(i + 1) * 64], 16) for i in range(6)]
+    fields = dict(zip(PROTECT_ARGS, [int(args[i * 64:(i + 1) * 64], 16) for i in range(8)]))
+    fields["sender"] = "0x" + f"{fields['sender']:040x}"
+    fields["user"] = "0x" + f"{fields['user']:040x}"
+    return fields
+
+
+def protect_payload(tx_hash, chain):
+    """The arguments of the `protect(...)` call a transaction carried, or None.
+
+    On Base the callback proxy forwards the payload in its calldata, so the transaction input holds it. On
+    Lasna the reactive contract does not pass the payload as calldata: it hands it to the system contract,
+    which records it in the `CallbackRequest` log of the same transaction. Both places are searched, because
+    the claim being checked is "these are the bytes that were asked for", not "here is where they live".
+    """
+    tx = rpc(chain, "eth_getTransactionByHash", [tx_hash])
+    found = _decode_at(tx.get("input"))
+    if found:
+        return found
+    receipt = rpc(chain, "eth_getTransactionReceipt", [tx_hash])
+    for log in receipt.get("logs", []):
+        found = _decode_at(log.get("data"))
+        if found:
+            return found
+    return None
 
 
 def tx_embeds(reactive_tx, origin_tx):
@@ -213,51 +142,137 @@ def tx_embeds(reactive_tx, origin_tx):
     return origin_tx[2:].lower() in ((tx.get("input") or "").lower())
 
 
+def find_reactive_leg(origin_tx, origin_ts, timeout=240, lookback=4000):
+    """The Lasna transaction that ran react() for this exact origin log (it must embed the hash)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        head = int(rpc("lasna", "eth_blockNumber", []), 16)
+        entries = rpc(
+            "lasna",
+            "eth_getLogs",
+            [{
+                "address": STATE["reactive"],
+                "topics": [PROTECTION_REQUESTED_TOPIC],
+                "fromBlock": hex(max(1, head - lookback)),
+                "toBlock": hex(head),
+            }],
+        )
+        for entry in reversed(entries):
+            block = int(entry["blockNumber"], 16)
+            if block_timestamp("lasna", block) < origin_ts - 30:
+                continue
+            if not tx_embeds(entry["transactionHash"], origin_tx):
+                continue
+            # ProtectionRequested(address indexed user, uint256 triggerPrice, uint256 minOut,
+            #                     address execPool, uint256 timestamp)
+            words = decode_words(entry["data"])
+            return {
+                "tx": entry["transactionHash"],
+                "block": block,
+                "user": "0x" + entry["topics"][1][-40:],
+                "triggerPrice": words[0],
+                "minOut": words[1],
+                "execPool": "0x" + f"{words[2]:040x}",
+                "timestamp": words[3],
+            }
+        time.sleep(4)
+    raise SystemExit("no ProtectionRequested log on Lasna embeds this origin transaction")
+
+
+def find_callback(guard, requested, start_block, timeout=240):
+    """The Base transaction that delivered this exact payload and the guard's RuleProtected for it."""
+    deadline = time.time() + timeout
+    cursor = start_block
+    while time.time() < deadline:
+        head = int(rpc("base", "eth_blockNumber", []), 16)
+        while cursor <= head:
+            upper = min(cursor + 99, head)
+            for entry in rpc(
+                "base",
+                "eth_getLogs",
+                [{
+                    "address": guard,
+                    "topics": [RULE_PROTECTED_TOPIC],
+                    "fromBlock": hex(cursor),
+                    "toBlock": hex(upper),
+                }],
+            ):
+                words = decode_words(entry["data"])
+                if len(words) < 5:
+                    continue
+                if entry["topics"][1][-40:].lower() != requested["user"][-40:].lower():
+                    continue
+                # The version *and* the trigger price have to be the ones this decision carried: a later
+                # attempt for the same user (or a re-armed rule) is a different event.
+                if words[2] != requested["triggerPrice"] or words[4] != requested["nonce"]:
+                    continue
+                delivered = protect_payload(entry["transactionHash"], "base")
+                if not delivered:
+                    continue
+                if any(delivered[key] != requested[key] for key in
+                       ("user", "minOut", "triggerPrice", "nonce", "attemptId", "observedAt", "decidedAt")):
+                    continue
+                return entry["transactionHash"], int(entry["blockNumber"], 16), words, delivered
+            cursor = upper + 1
+        time.sleep(2)
+    raise SystemExit("no callback delivered this exact payload - the protection did not execute")
+
+
 def main():
-    origin_tx = sys.argv[1] if len(sys.argv) > 1 else STATE["triggers"][-1]
-    reactive = STATE["reactive"]
+    origin_tx = sys.argv[1] if len(sys.argv) > 1 else (STATE.get("triggers") or [])[-1]
+    if not origin_tx:
+        raise SystemExit("no origin transaction given and none recorded in deployments.json")
     guard = STATE["guard"]
 
     origin_receipt = rpc("base", "eth_getTransactionReceipt", [origin_tx])
     origin_block = int(origin_receipt["blockNumber"], 16)
-    origin_swap = next((entry for entry in origin_receipt["logs"]
-                        if entry["topics"][0] == topic("Swap(address,address,uint256,uint256,uint256,uint256,uint256)")),
-                       None)
+    origin_ts = block_timestamp("base", origin_block)
+    origin_ms = block_timestamp_ms("base", origin_block)
+    swap_topic = topic("Swap(address,address,uint256,uint256,uint256,uint256,uint256)")
+    origin_swap = next((entry for entry in origin_receipt["logs"] if entry["topics"][0] == swap_topic), None)
     origin_words = decode_words(origin_swap["data"]) if origin_swap else []
-    origin_ts, origin_block_number = block_timestamp("base", origin_block)
-    print(f"origin tx      {origin_tx}  block {origin_block_number}")
+    print(f"origin tx      {origin_tx}  block {origin_block}")
 
     print("waiting for the reactive leg on Lasna ...")
-    reactive_tx, reactive_block, user, min_out, nonce = find_fire(STATE, origin_tx, origin_ts)
-    reactive_ts, _ = block_timestamp("lasna", reactive_block)
-    print(f"user           {user}  · minOut requested {min_out / 1e6:,.2f} mUSDC")
+    reactive = find_reactive_leg(origin_tx, origin_ts)
+    requested = protect_payload(reactive["tx"], "lasna")
+    if not requested:
+        raise SystemExit("the Lasna transaction carried no protect(...) payload")
+    print(f"reactive tx    {reactive['tx']}  block {reactive['block']}")
+    print(f"requested      attempt {requested['attemptId']} · rule v{requested['nonce']} · "
+          f"minOut {requested['minOut'] / 1e6:,.2f} mUSDC · trigger {requested['triggerPrice'] / 1e18:,.2f}")
 
     print("waiting for the callback on Base Sepolia ...")
-    callback_tx, callback_block, callback_words = find_protected_callback(guard, origin_block, user, min_out)
-    callback_ts, _ = block_timestamp("base", callback_block)
+    callback_tx, callback_block, protected, delivered = find_callback(guard, requested, origin_block)
+    callback_ts = block_timestamp("base", callback_block)
+    callback_ms = block_timestamp_ms("base", callback_block)
 
-    block_delta = callback_block - origin_block
-    clock_skew = reactive_ts - origin_ts
+    reactive_ts = block_timestamp("lasna", reactive["block"])
+    blocks = callback_block - origin_block
+    by_blocks = blocks * BASE_BLOCK_MS
+    measured = (callback_ms - origin_ms) if (origin_ms is not None and callback_ms is not None) else None
 
-    origin_ms = rpc_ms("base", origin_block) or explorer_ms("base", origin_block)
-    callback_ms = rpc_ms("base", callback_block) or explorer_ms("base", callback_block)
-    measured_ms = (callback_ms - origin_ms) if (origin_ms and callback_ms) else None
+    amount_in, amount_out, trigger_price, effective_min_out, nonce = protected[:5]
+    if not (amount_out >= requested["minOut"]):
+        raise SystemExit(f"the fill {amount_out} is under the requested floor {requested['minOut']}")
 
     record = {
         "loop": "origin event -> reactive -> callback",
         "method": (
-            "The three transactions are found by their logs, not by neighbourhood: the Lasna transaction "
-            "must embed the origin transaction hash in its trigger payload, and the callback is the "
-            "transaction whose RuleProtected log names this user and the minOut the reactive side computed. "
-            "End-to-end latency is the Base Sepolia block distance (200 ms blocks); the explorer's "
-            "millisecond timestamps are recorded next to it as an independent check, because raw block "
-            "timestamps are whole seconds on both chains."
+            "The three transactions are tied together by content, not by proximity. The Lasna transaction "
+            "must embed the origin transaction hash in its trigger payload; the Base transaction must carry "
+            "the same protect(...) arguments the reactive contract asked for (destination guard, user, "
+            "minOut, trigger price, rule nonce, attempt id, price-observation time, decision time, with the "
+            "proxy filling in the sender), and its RuleProtected log must name that rule version and trigger "
+            "price. Latency is the difference between the two Base block headers' own `timestampMs` fields, "
+            "read from the node; the block distance is recorded beside it because individual hop durations "
+            "are not observable from the two ledgers."
         ),
         "origin": {
             "chain": "Base Sepolia",
             "chainId": 84532,
             "tx": origin_tx,
-            "block": origin_block_number,
+            "block": origin_block,
             "timestamp": origin_ts,
             "timestampMs": origin_ms,
             "explorer": EXPLORER_TX["base"] + origin_tx,
@@ -269,12 +284,13 @@ def main():
         "reactive": {
             "chain": "Reactive Lasna",
             "chainId": 5318007,
-            "contract": reactive,
-            "tx": reactive_tx,
-            "block": reactive_block,
+            "contract": STATE["reactive"],
+            "tx": reactive["tx"],
+            "block": reactive["block"],
             "timestamp": reactive_ts,
-            "explorer": EXPLORER_TX["lasna"] + reactive_tx,
-            "gas": tx_gas("lasna", reactive_tx),
+            "explorer": EXPLORER_TX["lasna"] + reactive["tx"],
+            "gas": tx_gas("lasna", reactive["tx"]),
+            "requested": requested,
         },
         "callback": {
             "chain": "Base Sepolia",
@@ -286,27 +302,24 @@ def main():
             "timestampMs": callback_ms,
             "explorer": EXPLORER_TX["base"] + callback_tx,
             "gas": tx_gas("base", callback_tx),
+            "delivered": delivered,
         },
         "guard": {
-            "user": user,
-            "minOut": min_out,
-            "amountIn": callback_words[0],
-            "amountOut": callback_words[1],
-            "triggerPrice": callback_words[2],
-            "nonce": callback_words[4],
+            "user": requested["user"],
+            "requestedMinOut": requested["minOut"],
+            "effectiveMinOut": effective_min_out,
+            "amountIn": amount_in,
+            "amountOut": amount_out,
+            "triggerPrice": trigger_price,
+            "nonce": nonce,
+            "attemptId": requested["attemptId"],
         },
         "latencyMs": {
-            "originToReactive": max(0, clock_skew) * 1000,
-            "reactiveToCallback": (callback_ts - reactive_ts) * 1000,
-            "originToCallback": int(round(block_delta * BASE_BLOCK_SECONDS * 1000)),
-            "originToCallbackMeasured": measured_ms,
-        },
-        "blockDistance": {
-            "originBlock": origin_block_number,
-            "callbackBlock": callback_block,
-            "blocks": block_delta,
-            "baseBlockSeconds": BASE_BLOCK_SECONDS,
-            "reactiveClockSkewSeconds": clock_skew,
+            "measured": measured,
+            "source": "Base Sepolia block header `timestampMs`, origin block to callback block",
+            "fromBlockDistance": by_blocks,
+            "blocks": blocks,
+            "blockMs": BASE_BLOCK_MS,
         },
         "recordedAt": int(time.time()),
     }
@@ -318,14 +331,17 @@ def main():
     with open(EVIDENCE_PATH, "w") as handle:
         json.dump(history, handle, indent=2)
 
+    print(f"callback tx    {callback_tx}  block {callback_block}")
+    print(f"payload        identical on both sides: {requested['attemptId']} attempt id, "
+          f"v{requested['nonce']}, minOut {requested['minOut']}")
+    print(f"filled         {amount_out / 1e6:,.2f} mUSDC (floor {effective_min_out / 1e6:,.2f}) "
+          f"for {amount_in / 1e18:,.2f} mWETH at {trigger_price / 1e18:,.2f}")
     print()
-    print(f"reactive tx    {reactive_tx}  block {reactive_block}  +{record['latencyMs']['originToReactive']} ms")
-    print(f"callback tx    {callback_tx}  block {callback_block}  +{record['latencyMs']['originToCallback']} ms")
-    print()
-    print(f"end-to-end     {record['latencyMs']['originToCallback'] / 1000:.2f} s "
-          f"({block_delta} Base blocks at {BASE_BLOCK_SECONDS * 1000:.0f} ms, Lasna clock {clock_skew:+d}s)")
-    if measured_ms:
-        print(f"explorer ms    {measured_ms} ms between the two Base blocks (independent check)")
+    if measured is not None:
+        print(f"end-to-end     {measured} ms  (Base block {origin_block} -> {callback_block}, "
+              f"{blocks} blocks at {BASE_BLOCK_MS} ms = {by_blocks} ms)")
+    else:
+        print(f"end-to-end     block distance only: {blocks} blocks at {BASE_BLOCK_MS} ms = {by_blocks} ms")
     print(f"gas            origin {record['origin']['gas']['gasUsed']:,} · "
           f"reactive {record['reactive']['gas']['gasUsed']:,} · "
           f"callback {record['callback']['gas']['gasUsed']:,}")

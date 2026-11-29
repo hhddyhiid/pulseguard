@@ -10,28 +10,48 @@ import { IPulsePool } from "../interfaces/IPulsePool.sol";
 /// @notice Destination-side vault that holds a user's WETH and protects it once Reactive Network says the
 ///         stop price was crossed. It is the authoritative source of truth for a position: the reactive
 ///         contract only mirrors this contract's state and asks it to act.
-/// @dev Four independent guards are enforced on the callback entry point:
+/// @dev Five independent guards are enforced on the callback entry point:
 ///      - `onlyServiceProvider`: the call came from the chain's callback proxy.
 ///      - `onlyCallbackSender`: the address injected into the payload is the reactive contract we trust.
-///      - the user's own rules: the callback must name the live rule version, arrive inside the version's
-///        lifetime, and the venue must *actually* be at or below the stop on this chain, so a wrong or
-///        compromised reactive answer cannot sell a position whose stop was never crossed.
-///      - the user's own slippage floor, computed here from the venue's live reserves, so no authority
-///        off this chain (and no admin setting here) can push a fill below what the user accepted.
+///      - one attempt, one effect: every decision carries a monotonically increasing attempt id, and only
+///        its first delivery may change escrow or spend one of the user's five attempts. A redelivery, a
+///        duplicate or a replayed callback is discarded without touching the rule.
+///      - the user's own rules: the callback must name the live rule version, its decision and the price
+///        observation it was computed from must both be fresh, and the venue must *actually* be at or below
+///        the stop on this chain, so a wrong or compromised reactive answer cannot sell a position whose
+///        stop was never crossed.
+///      - the user's own floors: a quote-relative floor from this chain's live reserves and an absolute
+///        minimum payout the user set themselves, so neither an off-chain authority nor an admin setting
+///        here can push a fill below what the user accepted.
+///
+/// @dev Trust boundary, stated plainly: `onlyCallbackSender` trusts the address the destination chain's
+/// callback proxy injects into the payload, and that proxy is an upgradeable contract operated by Reactive
+/// Network. Nothing on Base Sepolia can prove by itself that a payload was produced on Lasna - the proof is
+/// the proxy operator's. This contract is therefore built so that a mistaken or malicious payload cannot
+/// move funds outside the user's own terms: the sale only happens into the immutable venue, only while that
+/// venue quotes at or below the user's stop, only above the user's absolute floor, only once per attempt id,
+/// and only while the rule is live. A compromised proxy can waste gas; it cannot choose a price.
 contract PositionGuard is AbstractCallback {
     struct Rule {
         uint256 amountWeth;
         uint256 stopPrice;
         uint256 nonce;
         uint16 maxSlippageBps;
+        /// @dev Absolute floor in USDC the user will accept for the whole position, checked against the
+        /// venue's own quote. 0 means "no absolute floor beyond the quote-relative one".
+        uint256 minOutAbsolute;
         /// @dev How many attempts this rule version has seen refused for a *market* reason (price recovered,
-        /// no depth, swap reverted). The rule stays armed until it is protected or the user cancels - a
-        /// stop-loss that gives up because the market moved is not a stop-loss - but the count is bounded so
-        /// an impossible rule cannot make the two chains retry for ever.
+        /// no depth, below the user's floor, swap reverted). The rule stays armed until it is protected or
+        /// the user cancels - a stop-loss that gives up because the market moved is not a stop-loss - but the
+        /// count is bounded so an impossible rule cannot make the two chains retry for ever.
         uint8 attempts;
         bool active;
         bool executed;
         uint64 updatedAt;
+        /// @dev Highest attempt id this rule version has already acted on. The reactive side numbers its
+        /// decisions 1, 2, 3... for a version, so a replayed or re-delivered callback is recognised as one
+        /// it has already seen and cannot spend a second attempt.
+        uint256 lastAttempt;
     }
 
     error NotOwner(address caller_);
@@ -59,6 +79,7 @@ contract PositionGuard is AbstractCallback {
         uint256 stopPrice,
         uint256 nonce,
         uint16 maxSlippageBps,
+        uint256 minOutAbsolute,
         uint256 timestamp
     );
     event RuleCancelled(address indexed user, uint256 amountWeth, uint256 nonce, uint256 timestamp);
@@ -74,9 +95,23 @@ contract PositionGuard is AbstractCallback {
         uint256 timestamp
     );
     event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 nonce, uint256 timestamp);
-    /// @dev An attempt was refused for a market reason and the rule is still armed. `nonce` is 0 because the
-    /// event is about no rule version: it tells the mirror to re-evaluate, not that the rule ended.
-    event RuleAttemptRefused(address indexed user, string reason, uint256 nonce, uint256 timestamp);
+    /// @dev An attempt was refused for a market reason and the rule is still armed. The event names both the
+    /// rule version and the attempt it is about, so the mirror re-arms only the attempt it is actually
+    /// waiting for - a delayed refusal can no longer clear a newer attempt's pending state.
+    event RuleAttemptRefused(
+        address indexed user,
+        string reason,
+        uint256 nonce,
+        uint256 attemptId,
+        uint256 attemptsSoFar,
+        uint256 timestamp
+    );
+    /// @dev An attempt was ignored before it became one (a duplicate delivery, or a decision/price that was
+    /// already too old). Nothing changed on this chain: the rule, its attempt budget and the escrow are all
+    /// exactly as they were.
+    event RuleAttemptDiscarded(
+        address indexed user, string reason, uint256 nonce, uint256 attemptId, uint256 timestamp
+    );
 
     uint256 internal constant BPS = 10_000;
     /// @dev A callback computed from a mirrored price is only actionable for this long *after the trigger
@@ -84,6 +119,10 @@ contract PositionGuard is AbstractCallback {
     /// morning must still execute on this afternoon's crash, and only a decision that has gone stale may
     /// be refused.
     uint64 public constant CALLBACK_TTL = 300;
+    /// @dev How old the *price observation* behind a decision may be when the callback lands. Kept at the
+    /// mirror's own quote age: a decision relayed inside its lifetime can still be built on an hour-old
+    /// price, and stale reserves are exactly what a stop-loss must not sell on.
+    uint64 public constant MAX_QUOTE_AGE = 3_600;
     /// @dev How far a trigger timestamp may run ahead of this chain's clock (the two chains' clocks are
     /// independent, so a small lead is normal and must not be read as a forgery).
     uint64 public constant MAX_TRIGGER_SKEW = 60;
@@ -93,7 +132,8 @@ contract PositionGuard is AbstractCallback {
     /// and a rule the mirror must drop would leave the two chains disagreeing about who is protected.
     uint256 public constant MAX_POSITION_WEI = 1e30;
     /// @dev After this many market-refused attempts the rule is ended and both chains are told, so an
-    /// impossible rule (a stop the venue can never fill) cannot retry for ever.
+    /// impossible rule (a stop the venue can never fill) cannot retry for ever. The mirror uses the same
+    /// number for the attempts it *issues*, so a callback that never lands is bounded on that side too.
     uint8 public constant MAX_ATTEMPTS = 5;
     /// @dev Deliberately below the reactive mirror's 32-rule table: the guard that holds the money must be
     /// the one that fills first, otherwise a user is told "protected" while the mirror has no slot for it.
@@ -151,7 +191,12 @@ contract PositionGuard is AbstractCallback {
         // address that cannot return these tokens at all.
         address token0 = IPulsePool(pool_).token0();
         address token1 = IPulsePool(pool_).token1();
-        if (!((token0 == address(weth_) && token1 == address(usdc_)) || (token0 == address(usdc_) && token1 == address(weth_)))) {
+        if (
+            !(
+                (token0 == address(weth_) && token1 == address(usdc_))
+                    || (token0 == address(usdc_) && token1 == address(weth_))
+            )
+        ) {
             revert PoolPairMismatch(token0, token1);
         }
 
@@ -205,12 +250,28 @@ contract PositionGuard is AbstractCallback {
         emit Deposited(msg.sender, amount_, balance[msg.sender], block.timestamp);
     }
 
+    /// @notice Arms a stop rule over part (or all) of the escrowed WETH, with the quote-relative floor only.
+    function registerRule(uint256 amountWeth_, uint256 stopPrice_, uint16 maxSlippageBps_) external {
+        _registerRule(amountWeth_, stopPrice_, maxSlippageBps_, 0);
+    }
+
     /// @notice Arms a stop rule over part (or all) of the escrowed WETH.
     /// @param amountWeth_ WETH to sell if the stop is crossed.
     /// @param stopPrice_ Price (1e18-scaled USDC per WETH) at or below which the position is sold.
     /// @param maxSlippageBps_ How far below the venue's own quote the fill may land. Verified here at
     ///        execution time against live reserves, so it is the user's floor, not the keeper's promise.
-    function registerRule(uint256 amountWeth_, uint256 stopPrice_, uint16 maxSlippageBps_) external {
+    /// @param minOutAbsolute_ USDC the user will accept for the whole position, regardless of the quote.
+    ///        This is the answer to a manipulated venue: even if both price sources are pushed down, the
+    ///        sale is refused rather than filled at a price the user never accepted. 0 disables it.
+    function registerRule(uint256 amountWeth_, uint256 stopPrice_, uint16 maxSlippageBps_, uint256 minOutAbsolute_)
+        external
+    {
+        _registerRule(amountWeth_, stopPrice_, maxSlippageBps_, minOutAbsolute_);
+    }
+
+    function _registerRule(uint256 amountWeth_, uint256 stopPrice_, uint16 maxSlippageBps_, uint256 minOutAbsolute_)
+        private
+    {
         if (paused) revert Paused();
         if (amountWeth_ == 0) revert ZeroAmount();
         if (amountWeth_ > MAX_POSITION_WEI) revert ZeroAmount();
@@ -228,19 +289,26 @@ contract PositionGuard is AbstractCallback {
         // recognise, and the pool would quote it a price that has nothing to do with the market.
         uint256 depth = venueWethReserve();
         if (depth == 0 || amountWeth_ > depth / 2) revert UnpriceablePosition();
-        if (IPulsePool(pool).quoteOut(address(weth), amountWeth_) == 0) revert UnpriceablePosition();
+        uint256 quoted = IPulsePool(pool).quoteOut(address(weth), amountWeth_);
+        if (quoted == 0) revert UnpriceablePosition();
+        // An absolute floor above what the venue pays today would arm a rule that can only ever be refused.
+        if (minOutAbsolute_ > quoted) revert UnpriceablePosition();
 
         rule.amountWeth = amountWeth_;
         rule.stopPrice = stopPrice_;
         rule.maxSlippageBps = maxSlippageBps_;
+        rule.minOutAbsolute = minOutAbsolute_;
         rule.nonce += 1;
         rule.active = true;
         rule.executed = false;
         rule.attempts = 0;
+        rule.lastAttempt = 0;
         rule.updatedAt = uint64(block.timestamp);
         activeRules += 1;
 
-        emit RuleRegistered(msg.sender, amountWeth_, stopPrice_, rule.nonce, maxSlippageBps_, block.timestamp);
+        emit RuleRegistered(
+            msg.sender, amountWeth_, stopPrice_, rule.nonce, maxSlippageBps_, minOutAbsolute_, block.timestamp
+        );
     }
 
     /// @notice Disarms the rule; the position stays in the guard and becomes withdrawable again.
@@ -261,7 +329,13 @@ contract PositionGuard is AbstractCallback {
         Rule storage rule = rules[msg.sender];
         if (rule.active) {
             emit RuleRegistered(
-                msg.sender, rule.amountWeth, rule.stopPrice, rule.nonce, rule.maxSlippageBps, block.timestamp
+                msg.sender,
+                rule.amountWeth,
+                rule.stopPrice,
+                rule.nonce,
+                rule.maxSlippageBps,
+                rule.minOutAbsolute,
+                block.timestamp
             );
         } else {
             // The authoritative answer for a rule that is gone is the cancellation, not silence: a mirror
@@ -292,7 +366,11 @@ contract PositionGuard is AbstractCallback {
     /// @param triggerPrice_ Price (1e18-scaled USDC per WETH) that tripped the rule, kept for the audit trail.
     /// @param nonce_ The rule version the reactive mirror decided on. A callback queued for an older rule
     ///        cannot execute the one the user armed afterwards, even if the reactive side is behind.
-    /// @param triggeredAt_ When the trigger was observed on the reactive chain. The decision's age is
+    /// @param attemptId_ The mirror's decision number for this rule version (1, 2, 3...). Only a strictly
+    ///        larger id is a new attempt; anything else has already been seen and is discarded.
+    /// @param observedAt_ When the *origin chain* published the price this decision was computed from. The
+    ///        decision cannot be fresher than the price behind it, so this is aged separately.
+    /// @param decidedAt_ When the trigger was observed on the reactive chain. The decision's age is
     ///        measured from here, never from when the order was placed.
     function protect(
         address reactive_,
@@ -300,13 +378,10 @@ contract PositionGuard is AbstractCallback {
         uint256 minOut_,
         uint256 triggerPrice_,
         uint256 nonce_,
-        uint256 triggeredAt_
-    )
-        external
-        onlyServiceProvider
-        onlyCallbackSender(reactive_)
-        nonReentrant
-    {
+        uint256 attemptId_,
+        uint256 observedAt_,
+        uint256 decidedAt_
+    ) external onlyServiceProvider onlyCallbackSender(reactive_) nonReentrant {
         if (paused) revert Paused();
 
         Rule storage rule = rules[user_];
@@ -323,40 +398,93 @@ contract PositionGuard is AbstractCallback {
             return;
         }
 
+        // One decision, one attempt. A proxy that delivers the same payload twice (or a mirror that
+        // re-broadcasts an old one) must not be able to spend the user's whole attempt budget on a single
+        // refusal: the second delivery changes nothing at all.
+        if (attemptId_ == 0 || attemptId_ <= rule.lastAttempt) {
+            emit RuleAttemptDiscarded(user_, "DUPLICATE_ATTEMPT", nonce_, attemptId_, block.timestamp);
+            return;
+        }
+        rule.lastAttempt = attemptId_;
+
         // Two kinds of "no". An *attempt* that is merely old (or claims the future) is discarded without
         // touching the rule: the mirror keeps tracking the same version, and the next fresh attempt can
         // still protect the position. A *verdict* about the world - the venue is not under the stop, there
-        // is no liquidity - ends the rule on both sides at once, because the mirror must not keep believing
-        // in a rule this chain has stopped enforcing.
-        if (triggeredAt_ > block.timestamp + MAX_TRIGGER_SKEW || block.timestamp > triggeredAt_ + CALLBACK_TTL) {
-            emit RuleFailed(user_, 0, triggeredAt_ > block.timestamp + MAX_TRIGGER_SKEW ? "TRIGGER_IN_FUTURE" : "CALLBACK_EXPIRED", 0, block.timestamp);
+        // is no liquidity, the fill would be under the user's own absolute floor - is an attempt refused,
+        // and five of those end that version on both chains at once.
+        if (decidedAt_ > block.timestamp + MAX_TRIGGER_SKEW) {
+            emit RuleAttemptDiscarded(user_, "TRIGGER_IN_FUTURE", nonce_, attemptId_, block.timestamp);
             return;
         }
-        string memory refusal = _refusalReason(rule, minOut_, triggerPrice_, triggeredAt_);
-        if (bytes(refusal).length != 0) {
-            _refuseAttempt(user_, rule, refusal);
+        if (block.timestamp > decidedAt_ && block.timestamp - decidedAt_ > CALLBACK_TTL) {
+            emit RuleAttemptDiscarded(user_, "CALLBACK_EXPIRED", nonce_, attemptId_, block.timestamp);
+            return;
+        }
+        if (observedAt_ > block.timestamp + MAX_TRIGGER_SKEW) {
+            emit RuleAttemptDiscarded(user_, "QUOTE_IN_FUTURE", nonce_, attemptId_, block.timestamp);
+            return;
+        }
+        if (observedAt_ == 0 || (block.timestamp > observedAt_ && block.timestamp - observedAt_ > MAX_QUOTE_AGE)) {
+            emit RuleAttemptDiscarded(user_, "QUOTE_EXPIRED", nonce_, attemptId_, block.timestamp);
             return;
         }
 
-        _execute(user_, rule, minOut_, triggerPrice_);
+        string memory refusal = _refusalReason(rule, triggerPrice_);
+        if (bytes(refusal).length != 0) {
+            _refuseAttempt(user_, rule, refusal, attemptId_);
+            return;
+        }
+
+        _execute(user_, rule, minOut_, triggerPrice_, attemptId_);
     }
 
-    /// @dev The sale itself. The effective floor is the higher of what the reactive side asked for and what
-    /// this venue pays today within the user's own tolerance: the guard can only make it stricter.
-    function _execute(address user_, Rule storage rule_, uint256 minOut_, uint256 triggerPrice_) private {
+    /// @notice Ends a rule version whose attempts are exhausted, on the mirror's request.
+    /// @dev The bounded failure path that the five-attempt limit needs in order to actually unlock escrow:
+    /// a rule whose callbacks never land, or which the venue can never fill, is ended here by the authority
+    /// that issued the attempts, and the user's WETH becomes withdrawable again. Guarded exactly like
+    /// `protect`: the callback proxy, the trusted reactive contract and the live rule version must all
+    /// match, so it cannot be used to disarm somebody else's protection.
+    function abandon(address reactive_, address user_, uint256 nonce_)
+        external
+        onlyServiceProvider
+        onlyCallbackSender(reactive_)
+    {
+        Rule storage rule = rules[user_];
+        if (!rule.active) {
+            emit RuleFailed(user_, 0, "NO_ACTIVE_RULE", nonce_, block.timestamp);
+            return;
+        }
+        if (rule.nonce != nonce_) {
+            emit RuleFailed(user_, 0, "STALE_RULE", nonce_, block.timestamp);
+            return;
+        }
+        _endRule(user_, rule, rule.amountWeth, "ATTEMPTS_EXHAUSTED");
+    }
+
+    /// @dev The sale itself. The effective floor is the highest of what the reactive side asked for, what
+    /// this venue pays today within the user's own tolerance, and the user's absolute floor: the guard can
+    /// only make it stricter.
+    function _execute(
+        address user_,
+        Rule storage rule_,
+        uint256 minOut_,
+        uint256 triggerPrice_,
+        uint256 attemptId_
+    ) private {
         uint256 amountIn = rule_.amountWeth;
         uint256 nonce = rule_.nonce;
 
         uint256 liveOut = IPulsePool(pool).quoteOut(address(weth), amountIn);
         uint256 userFloor = (liveOut * (BPS - rule_.maxSlippageBps)) / BPS;
         uint256 effectiveMinOut = minOut_ > userFloor ? minOut_ : userFloor;
+        if (rule_.minOutAbsolute > effectiveMinOut) effectiveMinOut = rule_.minOutAbsolute;
 
         rule_.active = false;
         rule_.executed = true;
         rule_.updatedAt = uint64(block.timestamp);
 
         // A failed swap must not leave the rule half-spent: the position stays in the guard and the
-        // reactive contract learns about the failure through `RuleFailed` instead of a silent revert.
+        // reactive contract learns about the failure through `RuleAttemptRefused` instead of a silent revert.
         uint256 amountOut;
         try IPulsePool(pool).swapExactIn(
             address(weth), amountIn, effectiveMinOut, address(this), block.timestamp + 5 minutes
@@ -370,12 +498,10 @@ contract PositionGuard is AbstractCallback {
             rule_.attempts += 1;
             rule_.updatedAt = uint64(block.timestamp);
             if (rule_.attempts >= MAX_ATTEMPTS) {
-                rule_.active = false;
-                activeRules -= 1;
-                emit RuleFailed(user_, amountIn, "SWAP_REVERTED", nonce, block.timestamp);
+                _endRule(user_, rule_, amountIn, "SWAP_REVERTED");
                 return;
             }
-            emit RuleAttemptRefused(user_, "SWAP_REVERTED", 0, block.timestamp);
+            emit RuleAttemptRefused(user_, "SWAP_REVERTED", nonce, attemptId_, rule_.attempts, block.timestamp);
             return;
         }
 
@@ -389,11 +515,7 @@ contract PositionGuard is AbstractCallback {
 
     /// @dev Every reason this chain refuses to act on a callback that names the live rule, checked against
     ///      this chain's own state. Empty string means the protection may proceed.
-    function _refusalReason(Rule storage rule_, uint256 minOut_, uint256 triggerPrice_, uint256 triggeredAt_)
-        private
-        view
-        returns (string memory)
-    {
+    function _refusalReason(Rule storage rule_, uint256 triggerPrice_) private view returns (string memory) {
         // A quote above the user's stop is not a stop-loss trigger, whoever computed it.
         if (triggerPrice_ > rule_.stopPrice) return "PRICE_ABOVE_STOP";
 
@@ -406,24 +528,28 @@ contract PositionGuard is AbstractCallback {
         if (spot == type(uint256).max) return "VENUE_UNAVAILABLE";
         if (spot > rule_.stopPrice) return "VENUE_ABOVE_STOP";
 
-        // The requested floor is *raised* to the user's own floor below, never refused: if the venue
-        // improved since the reactive side computed its number, refusing would disarm a protection the
-        // user still needs while the pool was willing to pay more.
-        if (IPulsePool(pool_).quoteOut(address(weth), rule_.amountWeth) == 0) return "NO_LIQUIDITY";
+        // The requested floor is *raised* to the user's own floors below, never refused for being too
+        // tight: if the venue improved since the reactive side computed its number, refusing would disarm a
+        // protection the user still needs while the pool was willing to pay more.
+        uint256 liveOut = IPulsePool(pool_).quoteOut(address(weth), rule_.amountWeth);
+        if (liveOut == 0) return "NO_LIQUIDITY";
+        // ...but the one number that is never overridden is the user's absolute floor: below it the
+        // protection does not sell, whatever the quote says, and this counts as a refused attempt.
+        if (liveOut < rule_.minOutAbsolute) return "BELOW_USER_FLOOR";
         return "";
     }
 
     /// @dev A market refusal keeps the rule armed (the mirror re-evaluates on the next log and re-quotes
     /// from fresh reserves) until MAX_ATTEMPTS, after which the rule ends on both sides with a terminal
     /// `RuleFailed` naming its version.
-    function _refuseAttempt(address user_, Rule storage rule_, string memory reason_) private {
+    function _refuseAttempt(address user_, Rule storage rule_, string memory reason_, uint256 attemptId_) private {
         rule_.attempts += 1;
         rule_.updatedAt = uint64(block.timestamp);
         if (rule_.attempts >= MAX_ATTEMPTS) {
             _endRule(user_, rule_, rule_.amountWeth, reason_);
             return;
         }
-        emit RuleAttemptRefused(user_, reason_, 0, block.timestamp);
+        emit RuleAttemptRefused(user_, reason_, rule_.nonce, attemptId_, rule_.attempts, block.timestamp);
     }
 
     function _endRule(address user_, Rule storage rule_, uint256 amountIn_, string memory reason_) private {
@@ -472,7 +598,7 @@ contract PositionGuard is AbstractCallback {
         price_ = (usdcReserve * usdcScale * 1e18) / wethReserve;
     }
 
-    /// @notice What the venue would pay for the user's position right now, and the user's own floor.
+    /// @notice What the venue would pay for the user's position right now, and the user's own floors.
     function previewFloor(address user_)
         external
         view
@@ -483,6 +609,7 @@ contract PositionGuard is AbstractCallback {
         if (pool != address(0) && rule.amountWeth > 0) {
             expectedOut_ = IPulsePool(pool).quoteOut(address(weth), rule.amountWeth);
             userFloor_ = (expectedOut_ * (BPS - rule.maxSlippageBps)) / BPS;
+            if (rule.minOutAbsolute > userFloor_) userFloor_ = rule.minOutAbsolute;
         }
     }
 

@@ -28,6 +28,7 @@ contract PositionGuardTest is Test {
         uint256 stopPrice,
         uint256 nonce,
         uint16 maxSlippageBps,
+        uint256 minOutAbsolute,
         uint256 timestamp
     );
     event RuleCancelled(address indexed user, uint256 amountWeth, uint256 nonce, uint256 timestamp);
@@ -41,7 +42,17 @@ contract PositionGuardTest is Test {
         uint256 timestamp
     );
     event RuleFailed(address indexed user, uint256 amountIn, string reason, uint256 nonce, uint256 timestamp);
-    event RuleAttemptRefused(address indexed user, string reason, uint256 nonce, uint256 timestamp);
+    event RuleAttemptRefused(
+        address indexed user,
+        string reason,
+        uint256 nonce,
+        uint256 attemptId,
+        uint256 attemptsSoFar,
+        uint256 timestamp
+    );
+    event RuleAttemptDiscarded(
+        address indexed user, string reason, uint256 nonce, uint256 attemptId, uint256 timestamp
+    );
 
     function setUp() public {
         vm.deal(address(this), 10 ether);
@@ -116,7 +127,7 @@ contract PositionGuardTest is Test {
         vm.startPrank(alice);
         guard.fund(2e18);
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleRegistered(alice, 2e18, 2_400e18, 1, SLIP, block.timestamp);
+        emit RuleRegistered(alice, 2e18, 2_400e18, 1, SLIP, 0, block.timestamp);
         guard.registerRule(2e18, 2_400e18, SLIP);
         vm.stopPrank();
 
@@ -127,7 +138,29 @@ contract PositionGuardTest is Test {
         assertEq(rule.amountWeth, 2e18);
         assertEq(rule.stopPrice, 2_400e18);
         assertEq(rule.maxSlippageBps, SLIP);
+        assertEq(rule.lastAttempt, 0);
         assertEq(guard.activeRules(), 1);
+    }
+
+    /// @dev The user's own absolute floor travels in the same event the mirror reads, and is enforced here.
+    function test_registerRule_carriesTheAbsoluteFloor() public {
+        vm.startPrank(alice);
+        guard.fund(2e18);
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleRegistered(alice, 2e18, 2_400e18, 1, SLIP, 4_600e6, block.timestamp);
+        guard.registerRule(2e18, 2_400e18, SLIP, 4_600e6);
+        vm.stopPrank();
+
+        assertEq(guard.ruleOf(alice).minOutAbsolute, 4_600e6);
+    }
+
+    function test_registerRule_rejectsAnAbsoluteFloorTheVenueCannotPay() public {
+        vm.startPrank(alice);
+        guard.fund(2e18);
+        uint256 quoted = pool.quoteOut(address(weth), 2e18);
+        vm.expectRevert(PositionGuard.UnpriceablePosition.selector);
+        guard.registerRule(2e18, 2_400e18, SLIP, quoted + 1);
+        vm.stopPrank();
     }
 
     function test_registerRule_revertsAboveFreeBalance() public {
@@ -155,7 +188,7 @@ contract PositionGuardTest is Test {
         vm.stopPrank();
     }
 
-    /// @dev A rule armed with a 100% (or 0 bps) tolerance would carry no floor at all, so it is refused.
+    /// @dev A rule armed with 100% (or 0 bps) tolerance would carry no floor at all, so it is refused.
     function test_registerRule_rejectsAPositionTheVenueCannotPrice() public {
         weth.mint(alice, 500e18);
         vm.startPrank(alice);
@@ -255,14 +288,14 @@ contract PositionGuardTest is Test {
         _armAlice();
         vm.prank(bob);
         vm.expectRevert();
-        guard.protect(reactive, alice, 0, 2_300e18, 1, block.timestamp);
+        guard.protect(reactive, alice, 0, 2_300e18, 1, 1, block.timestamp, block.timestamp);
     }
 
     function test_protect_revertsForUnexpectedReactiveContract() public {
         _armAlice();
         vm.prank(proxy);
         vm.expectRevert(abi.encodeWithSelector(bytes4(keccak256("CallbackNotAuthorized(address,address)")), bob, reactive));
-        guard.protect(bob, alice, 0, 2_300e18, 1, block.timestamp);
+        guard.protect(bob, alice, 0, 2_300e18, 1, 1, block.timestamp, block.timestamp);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -279,8 +312,7 @@ contract PositionGuardTest is Test {
         vm.expectEmit(true, false, false, true, address(guard));
         emit RuleProtected(alice, 2e18, expected, 2_323e18, minOut, 1, block.timestamp);
 
-        vm.prank(proxy);
-        guard.protect(reactive, alice, minOut, 2_323e18, 1, block.timestamp);
+        _protect(alice, minOut, 2_323e18, 1, 1);
 
         assertEq(usdc.balanceOf(alice), expected);
         assertEq(guard.balance(alice), 0);
@@ -304,8 +336,7 @@ contract PositionGuardTest is Test {
 
         vm.expectEmit(true, false, false, true, address(guard));
         emit RuleFailed(alice, 0, "STALE_RULE", 1, block.timestamp);
-        vm.prank(proxy);
-        guard.protect(reactive, alice, 0, 2_300e18, 1, block.timestamp); // the stale authorisation
+        _protect(alice, 0, 2_300e18, 1, 1); // the stale authorisation
 
         assertEq(guard.balance(alice), 2e18); // nothing sold
         assertEq(usdc.balanceOf(alice), 0);
@@ -316,8 +347,7 @@ contract PositionGuardTest is Test {
 
         // the current version still executes normally
         uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
-        vm.prank(proxy);
-        guard.protect(reactive, alice, minOut, 2_300e18, nonceNow, block.timestamp);
+        _protect(alice, minOut, 2_300e18, nonceNow, 1);
         assertGt(usdc.balanceOf(alice), 0);
         assertEq(guard.balance(alice), 0);
     }
@@ -328,8 +358,7 @@ contract PositionGuardTest is Test {
 
         vm.expectEmit(true, false, false, true, address(guard));
         emit RuleFailed(alice, 0, "NO_ACTIVE_RULE", 1, block.timestamp);
-        vm.prank(proxy);
-        guard.protect(reactive, alice, 0, 2_300e18, 1, block.timestamp);
+        _protect(alice, 0, 2_300e18, 1, 1);
 
         assertEq(guard.balance(alice), 2e18);
     }
@@ -342,18 +371,154 @@ contract PositionGuardTest is Test {
         uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
 
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleAttemptRefused(alice, "VENUE_ABOVE_STOP", 0, block.timestamp);
-        vm.prank(proxy);
-        guard.protect(reactive, alice, minOut, 2_300e18, 1, block.timestamp);
+        emit RuleAttemptRefused(alice, "VENUE_ABOVE_STOP", 1, 1, 1, block.timestamp);
+        _protect(alice, minOut, 2_300e18, 1, 1);
 
         assertEq(usdc.balanceOf(alice), 0);
         assertEq(guard.balance(alice), 2e18);
         PositionGuard.Rule memory rule = guard.ruleOf(alice);
         assertTrue(rule.active); // still protected for the next crossing
         assertEq(rule.attempts, 1);
+        assertEq(rule.lastAttempt, 1);
         assertEq(guard.activeRules(), 1);
     }
 
+    // -------------------------------------------------------------------------------------------
+    // One decision, one attempt (the guard's dedupe)
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev The same authenticated decision delivered twice is one refusal, not two: a proxy that retries
+    ///      delivery - or an attacker who replays the payload - cannot spend the user's attempt budget.
+    function test_duplicateDeliveryIsDiscardedAndCostsNoAttempt() public {
+        _armAlice(); // venue still above the stop, so the attempt is refused
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptRefused(alice, "VENUE_ABOVE_STOP", 1, 1, 1, block.timestamp);
+        _protect(alice, 1, 2_300e18, 1, 1);
+        assertEq(guard.ruleOf(alice).attempts, 1);
+
+        for (uint256 i = 0; i < 9; i++) {
+            vm.expectEmit(true, false, false, true, address(guard));
+            emit RuleAttemptDiscarded(alice, "DUPLICATE_ATTEMPT", 1, 1, block.timestamp);
+            _protect(alice, 1, 2_300e18, 1, 1);
+        }
+
+        PositionGuard.Rule memory rule = guard.ruleOf(alice);
+        assertEq(rule.attempts, 1); // ten deliveries, one attempt
+        assertTrue(rule.active);
+        assertEq(guard.activeRules(), 1);
+    }
+
+    /// @dev Attempt ids are monotonic per rule version; a *new* decision is a new attempt.
+    function test_newAttemptIdIsANewAttempt() public {
+        _armAlice();
+        _protect(alice, 1, 2_300e18, 1, 1);
+        _protect(alice, 1, 2_300e18, 1, 2);
+        assertEq(guard.ruleOf(alice).attempts, 2);
+        assertEq(guard.ruleOf(alice).lastAttempt, 2);
+    }
+
+    /// @dev An out-of-order delivery of an older attempt changes nothing either.
+    function test_olderAttemptIdCannotUndoANewerOne() public {
+        _armAlice();
+        _protect(alice, 1, 2_300e18, 1, 4);
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptDiscarded(alice, "DUPLICATE_ATTEMPT", 1, 2, block.timestamp);
+        _protect(alice, 1, 2_300e18, 1, 2);
+        assertEq(guard.ruleOf(alice).attempts, 1);
+        assertEq(guard.ruleOf(alice).lastAttempt, 4);
+    }
+
+    /// @dev Five market refusals end that version, on the guard's side, and the escrow is free again.
+    function test_fiveRefusalsEndTheRuleAndFreeTheEscrow() public {
+        _armAlice();
+
+        for (uint256 id = 1; id <= 4; id++) {
+            _protect(alice, 1, 2_300e18, 1, id);
+            assertTrue(guard.ruleOf(alice).active);
+        }
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleFailed(alice, 2e18, "VENUE_ABOVE_STOP", 1, block.timestamp);
+        _protect(alice, 1, 2_300e18, 1, 5);
+
+        assertFalse(guard.ruleOf(alice).active);
+        assertEq(guard.activeRules(), 0);
+        assertEq(guard.freeBalance(alice), 2e18); // withdrawable without the user cancelling anything
+        vm.prank(alice);
+        guard.withdraw(2e18);
+        assertEq(guard.balance(alice), 0);
+    }
+
+    /// @dev A new rule version starts its own attempt budget, so the guard's counter cannot reject it.
+    function test_newVersionRestartsTheAttemptBudget() public {
+        _armAlice();
+        _protect(alice, 1, 2_300e18, 1, 1);
+        _protect(alice, 1, 2_300e18, 1, 2);
+        vm.startPrank(alice);
+        guard.cancelRule();
+        guard.registerRule(2e18, 2_000e18, SLIP); // v2, a stop the venue is still above
+        vm.stopPrank();
+
+        assertEq(guard.ruleOf(alice).attempts, 0);
+        assertEq(guard.ruleOf(alice).lastAttempt, 0);
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptRefused(alice, "VENUE_ABOVE_STOP", 2, 1, 1, block.timestamp);
+        _protect(alice, 1, 1_900e18, 2, 1); // attempt id 1 of the new version, quoting under the stop
+        assertEq(guard.ruleOf(alice).attempts, 1);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // Freshness: the decision and the price behind it are aged separately
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev An attempt that is merely old is discarded: it costs nothing, and the next fresh one can still
+    ///      protect the position.
+    function test_expiredDecisionIsDiscardedAndCostsNoAttempt() public {
+        _armAlice();
+        _crash();
+
+        vm.warp(block.timestamp + guard.CALLBACK_TTL() + 1);
+        uint256 decidedAt = block.timestamp - guard.CALLBACK_TTL() - 1;
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptDiscarded(alice, "CALLBACK_EXPIRED", 1, 1, block.timestamp);
+        // decided before the warp, observed with it: only the decision has aged out
+        vm.prank(proxy);
+        guard.protect(reactive, alice, 0, 2_323e18, 1, 1, block.timestamp, decidedAt);
+
+        assertEq(guard.ruleOf(alice).attempts, 0);
+        assertTrue(guard.ruleOf(alice).active);
+        assertEq(guard.balance(alice), 2e18);
+    }
+
+    /// @dev A decision that is fresh but built on an hour-old price is not a decision: the relay could be
+    ///      fast and the quote stale, and a stop-loss must never sell on a price the venue has left behind.
+    function test_stalePriceObservationIsDiscarded() public {
+        _armAlice();
+        _crash();
+
+        vm.warp(block.timestamp + guard.MAX_QUOTE_AGE() + 1);
+        uint256 observedAt = block.timestamp - guard.MAX_QUOTE_AGE() - 1;
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptDiscarded(alice, "QUOTE_EXPIRED", 1, 1, block.timestamp);
+        vm.prank(proxy);
+        guard.protect(reactive, alice, 0, 2_323e18, 1, 1, observedAt, block.timestamp);
+
+        assertEq(guard.ruleOf(alice).attempts, 0);
+        assertTrue(guard.ruleOf(alice).active);
+    }
+
+    function test_futureStampsAreDiscarded() public {
+        _armAlice();
+        _crash();
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptDiscarded(alice, "TRIGGER_IN_FUTURE", 1, 1, block.timestamp);
+        vm.prank(proxy);
+        guard.protect(reactive, alice, 0, 2_323e18, 1, 1, block.timestamp, block.timestamp + 600);
+
+        assertEq(guard.ruleOf(alice).attempts, 0);
+        assertTrue(guard.ruleOf(alice).active);
+    }
 
     /// @dev The floor is the user's: a callback naming a looser one is *raised* to the guard's own floor
     /// rather than refused, so a stale (or optimistic) number off-chain can never sell below the user's
@@ -367,8 +532,7 @@ contract PositionGuardTest is Test {
 
         vm.expectEmit(true, false, false, true, address(guard));
         emit RuleProtected(alice, 2e18, expected, 2_323e18, userFloor, 1, block.timestamp);
-        vm.prank(proxy);
-        guard.protect(reactive, alice, 0, 2_323e18, 1, block.timestamp);
+        _protect(alice, 0, 2_323e18, 1, 1);
 
         assertEq(usdc.balanceOf(alice), expected);
         assertGe(usdc.balanceOf(alice), userFloor);
@@ -384,13 +548,11 @@ contract PositionGuardTest is Test {
         (uint256 expectedBefore, ,) = guard.previewFloor(alice);
         uint256 staleFloor = (expectedBefore * 9900) / 10_000; // 1% under the price *before* the improvement
 
-        // the venue improves a little: still under the stop, but now pays more than the stale floor
         alpha_buy(1_000e6); // ~0.43 mWETH bought back: the venue pays a little more
         (, uint256 userFloorNow,) = guard.previewFloor(alice);
         assertGt(userFloorNow, staleFloor);
 
-        vm.prank(proxy);
-        guard.protect(reactive, alice, staleFloor, 2_323e18, 1, block.timestamp);
+        _protect(alice, staleFloor, 2_323e18, 1, 1);
 
         assertGt(usdc.balanceOf(alice), 0);
         assertGe(usdc.balanceOf(alice), userFloorNow);
@@ -402,12 +564,111 @@ contract PositionGuardTest is Test {
         _crash();
 
         (, uint256 userFloor,) = guard.previewFloor(alice);
-        vm.prank(proxy);
-        guard.protect(reactive, alice, userFloor, 2_300e18, 1, block.timestamp);
+        _protect(alice, userFloor, 2_300e18, 1, 1);
 
         assertGt(usdc.balanceOf(alice), 0);
         assertEq(guard.balance(alice), 0);
     }
+
+    // -------------------------------------------------------------------------------------------
+    // The user's absolute floor: the answer to a manipulated venue
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev Even with the venue pushed down, the guard refuses rather than fill below the number the user
+    ///      set when arming the rule. The refusal is an attempt, not a sale.
+    function test_absoluteFloorRefusesASaleBelowIt() public {
+        vm.startPrank(alice);
+        guard.fund(2e18);
+        uint256 quotedAtArming = pool.quoteOut(address(weth), 2e18);
+        guard.registerRule(2e18, 2_400e18, SLIP, (quotedAtArming * 99) / 100); // ~99% of the pre-crash payout
+        vm.stopPrank();
+
+        _crash(); // a 7% dislocation: the quote is now below the absolute floor
+        (uint256 expectedAfter, ,) = guard.previewFloor(alice);
+        assertLt(expectedAfter, guard.ruleOf(alice).minOutAbsolute);
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleAttemptRefused(alice, "BELOW_USER_FLOOR", 1, 1, 1, block.timestamp);
+        _protect(alice, 0, 2_323e18, 1, 1);
+
+        assertEq(usdc.balanceOf(alice), 0);
+        assertEq(guard.balance(alice), 2e18);
+        assertTrue(guard.ruleOf(alice).active);
+    }
+
+    /// @dev And when the floor is met, the fill never lands under it, whatever the callback asked for.
+    function test_fillNeverLandsBelowTheAbsoluteFloor() public {
+        vm.startPrank(alice);
+        guard.fund(2e18);
+        uint256 quotedAtArming = pool.quoteOut(address(weth), 2e18);
+        uint256 absoluteFloor = (quotedAtArming * 92) / 100;
+        guard.registerRule(2e18, 2_400e18, SLIP, absoluteFloor);
+        vm.stopPrank();
+
+        _crash();
+        uint256 before = usdc.balanceOf(alice);
+        _protect(alice, 0, 2_323e18, 1, 1); // asked for nothing; the guard's own floors decide
+
+        uint256 paid = usdc.balanceOf(alice) - before;
+        assertGt(paid, 0);
+        assertGe(paid, absoluteFloor);
+        assertEq(guard.ruleOf(alice).minOutAbsolute, absoluteFloor);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // Bounded failure path
+    // -------------------------------------------------------------------------------------------
+
+    /// @dev The mirror can end a rule whose attempts are spent. That is what unlocks the escrow: without it
+    ///      a rule whose callbacks never land keeps the user's WETH locked until they cancel by hand.
+    function test_abandonEndsTheRuleAndFreesTheEscrow() public {
+        _armAlice();
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleFailed(alice, 2e18, "ATTEMPTS_EXHAUSTED", 1, block.timestamp);
+        vm.prank(proxy);
+        guard.abandon(reactive, alice, 1);
+
+        assertFalse(guard.ruleOf(alice).active);
+        assertEq(guard.activeRules(), 0);
+        assertEq(guard.freeBalance(alice), 2e18);
+        vm.prank(alice);
+        guard.withdraw(2e18);
+        assertEq(weth.balanceOf(alice), 10e18);
+    }
+
+    /// @dev A stale abandonment cannot disarm the rule the user armed afterwards.
+    function test_abandonForAnOlderVersionIsRefused() public {
+        _armAlice();
+        vm.startPrank(alice);
+        guard.cancelRule();
+        guard.registerRule(2e18, 2_500e18, SLIP); // v2
+        vm.stopPrank();
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleFailed(alice, 0, "STALE_RULE", 1, block.timestamp);
+        vm.prank(proxy);
+        guard.abandon(reactive, alice, 1);
+
+        assertTrue(guard.ruleOf(alice).active);
+        assertEq(guard.activeRules(), 1);
+    }
+
+    function test_abandonIsAuthenticated() public {
+        _armAlice();
+        vm.prank(bob);
+        vm.expectRevert();
+        guard.abandon(reactive, alice, 1);
+
+        vm.prank(proxy);
+        vm.expectRevert();
+        guard.abandon(bob, alice, 1);
+        assertTrue(guard.ruleOf(alice).active);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // Swaps and pause
+    // -------------------------------------------------------------------------------------------
 
     function test_swapFailureKeepsTheRuleAndTheEscrow() public {
         _armAlice();
@@ -415,9 +676,8 @@ contract PositionGuardTest is Test {
 
         // an impossible floor makes the pool revert; the rule survives, the escrow is untouched
         vm.expectEmit(true, false, false, true, address(guard));
-        emit RuleAttemptRefused(alice, "SWAP_REVERTED", 0, block.timestamp);
-        vm.prank(proxy);
-        guard.protect(reactive, alice, type(uint256).max, 2_300e18, 1, block.timestamp);
+        emit RuleAttemptRefused(alice, "SWAP_REVERTED", 1, 1, 1, block.timestamp);
+        _protect(alice, type(uint256).max, 2_300e18, 1, 1);
 
         assertEq(guard.balance(alice), 2e18);
         assertEq(guard.freeBalance(alice), 0); // still locked by the rule
@@ -432,7 +692,7 @@ contract PositionGuardTest is Test {
         guard.pause();
         vm.prank(proxy);
         vm.expectRevert(PositionGuard.Paused.selector);
-        guard.protect(reactive, alice, 0, 2_300e18, 1, block.timestamp);
+        guard.protect(reactive, alice, 0, 2_300e18, 1, 1, block.timestamp, block.timestamp);
     }
 
     function test_pauseBlocksNewRules() public {
@@ -452,7 +712,6 @@ contract PositionGuardTest is Test {
         vm.expectRevert();
         new PositionGuard(IPayable(proxy), reactive, weth, usdc, address(wrong));
     }
-
 
     // -------------------------------------------------------------------------------------------
     // Views
@@ -479,6 +738,13 @@ contract PositionGuardTest is Test {
         guard.fund(2e18);
         guard.registerRule(2e18, 2_400e18, SLIP);
         vm.stopPrank();
+    }
+
+    /// @dev Delivers one authenticated decision the way the callback proxy does, with the observed time and
+    /// the decision time both "now" unless a test says otherwise.
+    function _protect(address user_, uint256 minOut_, uint256 price_, uint256 nonce_, uint256 attemptId_) internal {
+        vm.prank(proxy);
+        guard.protect(reactive, user_, minOut_, price_, nonce_, attemptId_, block.timestamp, block.timestamp);
     }
 
     /// @dev Buys WETH out of the venue with USDC, which raises the venue's price a little.

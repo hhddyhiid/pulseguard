@@ -113,7 +113,7 @@
       <div class="note" id="betaReserves">reserves —</div>
     </div>
     <div class="card">
-      <div class="label">Trigger price (execution venue, re-read on Base)</div>
+      <div class="label">Trigger price at ALPHA, the execution venue (corroborated by BETA)</div>
       <div class="value" style="color: var(--pulse)"><span id="triggerPrice">—</span><span class="unit">USDC/WETH</span></div>
       <div class="note">Mirrored on Lasna, recomputed on every log</div>
     </div>
@@ -292,7 +292,10 @@ async function refresh() {
       `reserves ${fmt6(bUsdc)} mUSDC · ${fmt18(bWeth)} mWETH`;
 
     const trigger = await call("lasna", D.reactive, SELECTORS.currentTriggerPrice);
-    document.getElementById("triggerPrice").textContent = fmt18(toBig(words(trigger)[0]));
+    const triggerValue = toBig(words(trigger)[0]);
+    // zero is the contract's sentinel for "no quote": the venue has not published inside the freshness limit
+    document.getElementById("triggerPrice").textContent =
+      triggerValue === 0n ? "quote unavailable or expired" : fmt18(triggerValue) + " ";
 
     const [ruleCount, fires, minOut, lastFireAt, execPoolHex] = await Promise.all([
       call("lasna", D.reactive, SELECTORS.rulesLength),
@@ -383,17 +386,18 @@ async function loadEvidence() {
     const last = evidence[evidence.length - 1];
     if (!last) return;
     const ms = last.latencyMs;
-    document.getElementById("latency").textContent = (ms.originToCallback / 1000).toFixed(2);
+    const measured = ms.measured != null ? ms.measured : ms.fromBlockDistance;
+    document.getElementById("latency").textContent = (measured / 1000).toFixed(2);
     document.getElementById("latencyBar").style.width =
-      Math.min(100, (ms.originToCallback / 10000) * 100) + "%";
+      Math.min(100, (measured / 10000) * 100) + "%";
     document.getElementById("hop1").innerHTML =
       `<a href="${last.origin.explorer}" target="_blank">${short(last.origin.tx)}</a> · block ${last.origin.block}`;
     document.getElementById("hop2").innerHTML =
       `<a href="${last.reactive.explorer}" target="_blank">${short(last.reactive.tx)}</a> · inside one Lasna second`;
     document.getElementById("hop3").innerHTML =
-      `<a href="${last.callback.explorer}" target="_blank">${short(last.callback.tx)}</a> · ${(ms.originToCallback / 1000).toFixed(2)} s end to end`;
+      `<a href="${last.callback.explorer}" target="_blank">${short(last.callback.tx)}</a> · ${(measured / 1000).toFixed(2)} s end to end`;
     document.getElementById("loopNote").textContent =
-      `Recorded ${new Date(last.recordedAt * 1000).toLocaleString()}: the whole loop is ${(ms.originToCallback / 1000).toFixed(2)} s by Base block distance. At Lasna's 1 s clock the reactive → callback leg reads ${(ms.reactiveToCallback / 1000).toFixed(0)} s, so the legs are not meant to add up to the total.`;
+      `Recorded ${new Date(last.recordedAt * 1000).toLocaleString()}: ${(measured / 1000).toFixed(2)} s from the trade to the payment — ${last.latencyMs.blocks} Base blocks, measured from the node's own block-header timestampMs fields. Individual hop durations are not observable from the two ledgers.`;
   } catch (error) { /* evidence.json is optional */ }
 }
 

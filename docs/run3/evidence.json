@@ -1,0 +1,77 @@
+[
+  {
+    "loop": "origin event -> reactive -> callback",
+    "method": "The three transactions are found by their logs, not by neighbourhood: the Lasna transaction must embed the origin transaction hash in its trigger payload, and the callback is the transaction whose RuleProtected log names this user and the minOut the reactive side computed. End-to-end latency is the Base Sepolia block distance (200 ms blocks); the explorer's millisecond timestamps are recorded next to it as an independent check, because raw block timestamps are whole seconds on both chains.",
+    "origin": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "tx": "0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20",
+      "block": "0x3e21aeb",
+      "timestamp": 1795951803,
+      "timestampMs": 1795951803800,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20",
+      "gas": {
+        "gasUsed": 76147,
+        "status": 1,
+        "logs": 4
+      },
+      "amountIn": 3000000000000000000,
+      "amountOut": 7217218171,
+      "poolReservesAfter": [
+        193520861712,
+        83199999999905727546
+      ]
+    },
+    "reactive": {
+      "chain": "Reactive Lasna",
+      "chainId": 5318007,
+      "contract": "0x9189e59810b25ec585578f44dff5f11194fb646e",
+      "tx": "0xadc5ac244919c3c8393a505fd3fa7386224ec68857a3f7f349a2b9e5a0bc3996",
+      "block": 9532433,
+      "timestamp": 1795951803,
+      "explorer": "https://lasna.reactscan.net/tx/0xadc5ac244919c3c8393a505fd3fa7386224ec68857a3f7f349a2b9e5a0bc3996",
+      "gas": {
+        "gasUsed": 176431,
+        "status": 1,
+        "logs": 3
+      }
+    },
+    "callback": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "contract": "0xA0922158ae46b6EEa013885f4ed41Bb1F6860325",
+      "tx": "0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c",
+      "block": 65149681,
+      "timestamp": 1795951805,
+      "timestampMs": 1795951805000,
+      "explorer": "https://base-sepolia.blockscout.com/tx/0x6f89b71637edef49caea0a5c8dbd0878504fb93b300acd221817413bb10c309c",
+      "gas": {
+        "gasUsed": 149759,
+        "status": 1,
+        "logs": 6
+      }
+    },
+    "guard": {
+      "user": "0xe924e8e4cbfe53252848fbe40e6bbf750ccb6842",
+      "minOut": 4484139637,
+      "amountIn": 2000000000000000000,
+      "amountOut": 4529433977,
+      "triggerPrice": 2325971895579558594693,
+      "nonce": 3
+    },
+    "latencyMs": {
+      "originToReactive": 0,
+      "reactiveToCallback": 2000,
+      "originToCallback": 1200,
+      "originToCallbackMeasured": 1200
+    },
+    "blockDistance": {
+      "originBlock": "0x3e21aeb",
+      "callbackBlock": 65149681,
+      "blocks": 6,
+      "baseBlockSeconds": 0.2,
+      "reactiveClockSkewSeconds": 0
+    },
+    "recordedAt": 1795952095
+  }
+]

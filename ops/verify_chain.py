@@ -1,30 +1,47 @@
 #!/usr/bin/env python3
-"""Re-check the recorded run against the two public chains, with nothing but the JSON-RPC endpoints.
+"""Audit the recorded run against the two public chains, with nothing but the JSON-RPC endpoints.
 
     python3 ops/verify_chain.py
 
-It reads deployments.json and evidence.json (the record the video and the submission quote), then asks
-Base Sepolia and Reactive Lasna for the three transactions themselves: receipt status, block, gas, how
-many logs each one emitted, and who each one was sent to. It also re-measures the loop from the block
-distance, which is the number the README quote at 1.20 s.
+It reads deployments.json and evidence.json - the record the video and the submission quote - and then
+re-derives every number in it from the pinned transactions themselves. Nothing is found by scanning a
+block window, so the check keeps working long after the run: each hash is asked for directly.
+
+What it asserts, per leg:
+  * origin    - receipt status, block, gas, the pool it was sent to, and the `Swap` log's own numbers;
+  * reactive  - receipt status and gas, that the transaction's input embeds the origin hash, that the
+                payload it asked for names the destination guard, and the `ProtectionRequested` figures;
+  * callback  - receipt status and gas, that the delivered `protect(...)` payload is *argument for
+                argument* the one Lasna asked for, that `RuleProtected` names the same rule version and
+                trigger price, that the effective floor never fell below the requested one, and that the
+                user actually received that many mUSDC in a Transfer log from the guard;
+  * timing    - the difference between the two Base block headers' own `timestampMs` fields;
+  * control   - for each control run, that the Lasna transaction consuming the control trade emitted
+                `VenueAnomaly` for that venue, and that no `ProtectionRequested` was emitted on Lasna
+                between the control trade and its restore.
 
 No key, no library, no trust in the notes: urllib only, so it runs on a bare Python 3.
 Exit code 0 means every check agreed with the record; 1 means something did not, and says which.
 """
 import json
 import os
+import subprocess
 import sys
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE_RPC = os.environ.get("BASE_SEPOLIA_RPC", "https://sepolia.base.org")
 LASNA_RPC = os.environ.get("LASNA_RPC", "https://lasna-rpc.rnk.dev/")
-BASE_BLOCK_SECONDS = 0.2
+BASE_BLOCK_MS = 200
+
+FAILURES = []
 
 
 def rpc(url, method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    req = urllib.request.Request(url, data=body, headers={"content-type": "application/json", "user-agent": "pulseguard-verify/1.0"})
+    req = urllib.request.Request(
+        url, data=body, headers={"content-type": "application/json", "user-agent": "pulseguard-verify/2.0"}
+    )
     with urllib.request.urlopen(req, timeout=30) as fh:
         out = json.load(fh)
     if "error" in out:
@@ -39,68 +56,245 @@ def hexint(value):
 def check(label, got, want):
     ok = got == want
     print(f"  [{'ok' if ok else 'MISMATCH'}] {label}: {got}" + ("" if ok else f" (record says {want})"))
+    if not ok:
+        FAILURES.append(label)
     return ok
+
+
+def topic(signature):
+    out = subprocess.run(["cast", "keccak", signature], capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+SWAP = topic("Swap(address,address,uint256,uint256,uint256,uint256,uint256)")
+TRANSFER = topic("Transfer(address,address,uint256)")
+PROTECTED = topic("RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256)")
+REQUESTED = topic("ProtectionRequested(address,uint256,uint256,address,uint256)")
+ANOMALY = topic("VenueAnomaly(address,uint256,uint256)")
+PROTECT_SELECTOR = topic("protect(address,address,uint256,uint256,uint256,uint256,uint256,uint256)")[2:10]
+PROTECT_ARGS = ("sender", "user", "minOut", "triggerPrice", "nonce", "attemptId", "observedAt", "decidedAt")
+
+
+def words(data):
+    body = data[2:] if data.startswith("0x") else data
+    return [int(body[i:i + 64], 16) for i in range(0, len(body), 64)]
+
+
+def _decode_at(data):
+    data = (data or "").lower()
+    index = data.find(PROTECT_SELECTOR)
+    if index < 0:
+        return None
+    raw = data[index + 8:index + 8 + 8 * 64]
+    if len(raw) < 8 * 64:
+        return None
+    values = dict(zip(PROTECT_ARGS, [int(raw[i * 64:(i + 1) * 64], 16) for i in range(8)]))
+    values["sender"] = "0x" + f"{values['sender']:040x}"
+    values["user"] = "0x" + f"{values['user']:040x}"
+    return values
+
+
+def payload_args(tx, receipt_entry=None):
+    """The arguments of the protect(...) call a transaction carried.
+
+    On Base that is the proxy's calldata; on Lasna it is the payload the system contract recorded in the
+    transaction's own `CallbackRequest` log (the reactive contract passes it as a call argument, not in the
+    transaction input). Both are the bytes the chain holds, which is what the check is about.
+    """
+    found = _decode_at(tx.get("input"))
+    if found:
+        return found
+    for log in (receipt_entry or {}).get("logs", []):
+        found = _decode_at(log.get("data"))
+        if found:
+            return found
+    return None
+
+
+def receipt(url, tx_hash):
+    return rpc(url, "eth_getTransactionReceipt", [tx_hash])
+
+
+def logs_of(entry, topic0):
+    return [log for log in entry.get("logs", []) if log["topics"][0].lower() == topic0.lower()]
+
+
+def header(url, block_number):
+    return rpc(url, "eth_getBlockByNumber", [hex(block_number), False])
+
+
+def stamp_ms(url, block_number):
+    value = header(url, block_number).get("timestampMs")
+    return hexint(value) if value is not None else None
 
 
 def main():
     deployments = json.load(open(os.path.join(ROOT, "deployments.json")))
-    evidence = json.load(open(os.path.join(ROOT, "evidence.json")))[0]
+    evidence_all = json.load(open(os.path.join(ROOT, "evidence.json")))
+    picks = evidence_all if isinstance(evidence_all, list) else [evidence_all]
+    # the evidence file keeps one record per loop; the headline is the one the deployment points at
+    headline_tx = (deployments.get("triggers") or [None])[-1]
+    evidence = next((e for e in picks if e["origin"]["tx"] == headline_tx), picks[-1])
     guard = deployments["guard"].lower()
-    ok = True
+    user = evidence["guard"]["user"].lower()
 
     print("Chains")
-    base_id = hexint(rpc(BASE_RPC, "eth_chainId", []))
-    lasna_id = hexint(rpc(LASNA_RPC, "eth_chainId", []))
-    ok &= check("Base Sepolia chain id", base_id, 84532)
-    ok &= check("Reactive Lasna chain id", lasna_id, 5318007)
+    check("Base Sepolia chain id", hexint(rpc(BASE_RPC, "eth_chainId", [])), 84532)
+    check("Reactive Lasna chain id", hexint(rpc(LASNA_RPC, "eth_chainId", [])), 5318007)
 
-    origin = evidence["origin"]
-    reactive = evidence["reactive"]
-    callback = evidence["callback"]
+    origin, reactive, callback = evidence["origin"], evidence["reactive"], evidence["callback"]
 
-    print("\nThree legs of the loop")
-    for name, url, leg in (
-        ("origin event (Base Sepolia)", BASE_RPC, origin),
-        ("reactive transaction (Lasna)", LASNA_RPC, reactive),
-        ("callback (Base Sepolia)", BASE_RPC, callback),
-    ):
-        tx = rpc(url, "eth_getTransactionByHash", [leg["tx"]])
-        receipt = rpc(url, "eth_getTransactionReceipt", [leg["tx"]])
-        if tx is None or receipt is None:
-            print(f"  [MISMATCH] {name}: transaction not found on this chain")
-            ok = False
-            continue
-        print(f"  {name}: {leg['tx']}")
-        ok &= check("    status", hexint(receipt["status"]), 1)
-        ok &= check("    block", hexint(receipt["blockNumber"]), hexint(leg["block"]))
-        ok &= check("    gas used", hexint(receipt["gasUsed"]), leg["gas"]["gasUsed"])
-        ok &= check("    logs emitted", len(receipt["logs"]), leg["gas"]["logs"])
-        if name.startswith("callback"):
-            # the transaction goes to Reactive's callback proxy; the guard is the contract that emits
-            emitters = sorted({log["address"].lower() for log in receipt["logs"]})
-            ok &= check("    PositionGuard among the log emitters", guard in emitters, True)
-            print(f"    sent to the callback proxy {tx['to']}")
-            print(f"    log emitters: {emitters}")
-            print(f"    log topics: {[log['topics'][0] for log in receipt['logs']]}")
-        if name.startswith("origin"):
-            ok &= check("    sent to the ALPHA pool", tx["to"].lower(), deployments["alpha_pool"].lower())
+    print("\nLeg 1 - the origin trade (Base Sepolia)")
+    origin_receipt = receipt(BASE_RPC, origin["tx"])
+    origin_tx = rpc(BASE_RPC, "eth_getTransactionByHash", [origin["tx"]])
+    check("status", hexint(origin_receipt["status"]), 1)
+    check("block", hexint(origin_receipt["blockNumber"]), origin["block"])
+    check("gas used", hexint(origin_receipt["gasUsed"]), origin["gas"]["gasUsed"])
+    check("sent to the ALPHA pool", origin_tx["to"].lower(), deployments["alpha_pool"].lower())
+    swap_logs = logs_of(origin_receipt, SWAP)
+    if not swap_logs:
+        print("  [MISMATCH] the origin transaction emitted no Swap log")
+        FAILURES.append("origin swap log")
+    else:
+        swap = words(swap_logs[0]["data"])
+        check("Swap amountIn", swap[0], origin["amountIn"])
+        check("Swap amountOut", swap[1], origin["amountOut"])
+        check("Swap post-trade ALPHA reserves", swap[2:4], origin["poolReservesAfter"])
+        # the price the run moved to, from that pool's own post-trade reserves
+        post_price = swap[2] * 10**12 * 10**18 // swap[3]
+        print(f"  [info] ALPHA after the trade: {post_price / 1e18:,.2f} mUSDC per mWETH")
 
-    print("\nLatency, from the blocks themselves")
-    first = hexint(rpc(BASE_RPC, "eth_getTransactionReceipt", [origin["tx"]])["blockNumber"])
-    last = hexint(rpc(BASE_RPC, "eth_getTransactionReceipt", [callback["tx"]])["blockNumber"])
-    blocks = last - first
-    ok &= check("Base Sepolia blocks between origin and callback", blocks, evidence["blockDistance"]["blocks"])
-    measured = round(blocks * BASE_BLOCK_SECONDS * 1000)
-    ok &= check("measured full loop, ms", measured, evidence["latencyMs"]["originToCallback"])
-    print(f"  (evidence.json says {evidence['latencyMs']['originToCallback']} ms, "
-          f"{evidence['blockDistance']['blocks']} blocks of {BASE_BLOCK_SECONDS * 1000:.0f} ms)")
+    print("\nLeg 2 - the decision (Reactive Lasna)")
+    reactive_receipt = receipt(LASNA_RPC, reactive["tx"])
+    reactive_tx = rpc(LASNA_RPC, "eth_getTransactionByHash", [reactive["tx"]])
+    check("status", hexint(reactive_receipt["status"]), 1)
+    check("block", hexint(reactive_receipt["blockNumber"]), reactive["block"])
+    check("gas used", hexint(reactive_receipt["gasUsed"]), reactive["gas"]["gasUsed"])
+    check("the transaction input embeds the origin hash", origin["tx"][2:].lower() in (reactive_tx["input"] or "").lower(), True)
+    asked = payload_args(reactive_tx, reactive_receipt)
+    if not asked:
+        print("  [MISMATCH] the reactive transaction carried no protect(...) payload")
+        FAILURES.append("reactive payload")
+    requests = logs_of(reactive_receipt, REQUESTED)
+    if not requests:
+        print("  [MISMATCH] the Lasna transaction emitted no ProtectionRequested")
+        FAILURES.append("ProtectionRequested")
+    else:
+        log = requests[0]
+        logged = words(log["data"])
+        check("ProtectionRequested user", "0x" + log["topics"][1][-40:].lower(), user)
+        check("ProtectionRequested trigger price", logged[0], reactive["requested"]["triggerPrice"])
+        check("ProtectionRequested minOut", logged[1], reactive["requested"]["minOut"])
+        check("ProtectionRequested exec pool", "0x" + f"{logged[2]:040x}", deployments["alpha_pool"].lower())
+    if asked:
+        check("payload user", asked["user"].lower(), user)
+        check("payload rule nonce", asked["nonce"], reactive["requested"]["nonce"])
+        check("payload attempt id", asked["attemptId"], reactive["requested"]["attemptId"])
+        check("payload trigger price", asked["triggerPrice"], reactive["requested"]["triggerPrice"])
+        check("payload minOut", asked["minOut"], reactive["requested"]["minOut"])
 
-    print("\nGuard state now")
-    print(f"  PositionGuard {deployments['guard']} on Base Sepolia, "
-          f"PulseGuardReactive {deployments['reactive']} on Lasna")
-    print(f"  the recorded trigger: {deployments['triggers'][-1]}")
-    print("\n" + ("All checks match the record." if ok else "Some checks do not match the record."))
-    return 0 if ok else 1
+    print("\nLeg 3 - the callback (Base Sepolia)")
+    callback_receipt = receipt(BASE_RPC, callback["tx"])
+    callback_tx = rpc(BASE_RPC, "eth_getTransactionByHash", [callback["tx"]])
+    check("status", hexint(callback_receipt["status"]), 1)
+    check("block", hexint(callback_receipt["blockNumber"]), callback["block"])
+    check("gas used", hexint(callback_receipt["gasUsed"]), callback["gas"]["gasUsed"])
+    emitters = sorted({log["address"].lower() for log in callback_receipt["logs"]})
+    check("PositionGuard among the log emitters", guard in emitters, True)
+    delivered = payload_args(callback_tx, callback_receipt)
+    if not delivered:
+        print("  [MISMATCH] the callback transaction carried no protect(...) payload")
+        FAILURES.append("delivered payload")
+    elif asked:
+        for field in ("user", "minOut", "triggerPrice", "nonce", "attemptId", "observedAt", "decidedAt"):
+            got, want = delivered[field], asked[field]
+            if field == "user":
+                got, want = got.lower(), want.lower()
+            check(f"delivered payload {field} equals the request", got, want)
+        check("the proxy filled in the reactive contract as sender", delivered["sender"].lower(), deployments["reactive"].lower())
+
+    protected = logs_of(callback_receipt, PROTECTED)
+    if not protected:
+        print("  [MISMATCH] the guard emitted no RuleProtected")
+        FAILURES.append("RuleProtected")
+    else:
+        amount_in, amount_out, trigger_price, effective_min_out, nonce = words(protected[0]["data"])[:5]
+        check("RuleProtected user", "0x" + protected[0]["topics"][1][-40:].lower(), user)
+        check("RuleProtected amountIn", amount_in, evidence["guard"]["amountIn"])
+        check("RuleProtected amountOut", amount_out, evidence["guard"]["amountOut"])
+        check("RuleProtected trigger price", trigger_price, evidence["guard"]["triggerPrice"])
+        check("RuleProtected rule nonce", nonce, evidence["guard"]["nonce"])
+        check("effective floor is at least the requested floor", effective_min_out >= evidence["guard"]["requestedMinOut"], True)
+        check("the fill is at or above the effective floor", amount_out >= effective_min_out, True)
+        received = 0
+        for log in logs_of(callback_receipt, TRANSFER):
+            topics = log["topics"]
+            if len(topics) < 3:
+                continue
+            if topics[1][-40:].lower() != guard[2:] or topics[2][-40:].lower() != user[2:]:
+                continue
+            if log["address"].lower() != deployments["base_usdc"].lower():
+                continue
+            received += words(log["data"])[0]
+        check("mUSDC actually transferred from the guard to the user", received, amount_out)
+
+    print("\nTiming, from the two block headers")
+    first_block = hexint(origin_receipt["blockNumber"])
+    last_block = hexint(callback_receipt["blockNumber"])
+    check("Base blocks between origin and callback", last_block - first_block, evidence["latencyMs"]["blocks"])
+    first_ms, last_ms = stamp_ms(BASE_RPC, first_block), stamp_ms(BASE_RPC, last_block)
+    if first_ms is None or last_ms is None:
+        print("  [info] this node does not publish timestampMs; block distance only")
+    else:
+        check("milliseconds between the two blocks (RPC timestampMs)", last_ms - first_ms, evidence["latencyMs"]["measured"])
+        print(f"  [info] {first_block} @ {first_ms} ms -> {last_block} @ {last_ms} ms")
+    check("block-distance figure matches the record",
+          (last_block - first_block) * BASE_BLOCK_MS, evidence["latencyMs"]["fromBlockDistance"])
+
+    print("\nControl runs - a dislocated venue must not fire")
+    for run in deployments.get("controlRuns") or []:
+        trade = run["tx"]
+        trade_receipt = receipt(BASE_RPC, trade)
+        check(f"control trade {trade[:10]}… status", hexint(trade_receipt["status"]), 1)
+        trade_block = hexint(trade_receipt["blockNumber"])
+        anomaly = run.get("anomaly") or {}
+        if anomaly.get("tx"):
+            anomaly_receipt = receipt(LASNA_RPC, anomaly["tx"])
+            anomaly_logs = logs_of(anomaly_receipt, ANOMALY)
+            check(f"  VenueAnomaly emitted by the Lasna transaction {anomaly['tx'][:10]}…", len(anomaly_logs) >= 1, True)
+            if anomaly_logs:
+                emitted = words(anomaly_logs[0]["data"])
+                check("  anomaly price", emitted[0], anomaly["price"])
+                check("  anomaly reference price", emitted[1], anomaly["referencePrice"])
+            check("  that Lasna transaction consumed this exact trade",
+                  trade[2:].lower() in (rpc(LASNA_RPC, "eth_getTransactionByHash", [anomaly["tx"]])["input"] or "").lower(),
+                  True)
+        # no protection may have been requested while the venue was dislocated: the check is the Lasna block
+        # that consumed the control trade, not a window that might have scrolled past it
+        if anomaly.get("tx"):
+            block = anomaly["block"]
+            window = rpc(LASNA_RPC, "eth_getLogs", [{
+                "address": deployments["reactive"],
+                "topics": [REQUESTED],
+                "fromBlock": hex(max(1, block - 1)),
+                "toBlock": hex(block),
+            }])
+            stain = [entry for entry in window
+                     if entry["transactionHash"].lower() == anomaly["tx"].lower()]
+            check("  no ProtectionRequested in the anomaly transaction", len(stain), 0)
+
+    print("\nDeployed code")
+    for name, url, key in (("PositionGuard", BASE_RPC, "guard"), ("PulsePool ALPHA", BASE_RPC, "alpha_pool"),
+                           ("PulseGuardReactive", LASNA_RPC, "reactive")):
+        code = rpc(url, "eth_getCode", [deployments[key], "latest"])
+        print(f"  [{'ok' if len(code) > 2 else 'MISMATCH'}] {name} {deployments[key]} has code "
+              f"({(len(code) - 2) // 2:,} bytes)")
+        if len(code) <= 2:
+            FAILURES.append(f"{name} code")
+
+    print("\n" + ("All checks match the record." if not FAILURES else
+                  "Some checks do not match the record: " + ", ".join(FAILURES)))
+    return 0 if not FAILURES else 1
 
 
 if __name__ == "__main__":

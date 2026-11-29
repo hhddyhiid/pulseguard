@@ -103,14 +103,23 @@ contract IntegrationTest is Test {
         assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Pending));
 
         // 3. the proxy delivers exactly the payload the reactive contract requested
-        (, address user, uint256 minOut, uint256 price, uint256 nonce, uint256 decidedAt) =
-            _decodeProtect(sys.lastRequest().payload);
-        assertEq(user, alice);
-        assertEq(nonce, 1);
+        (
+            ,
+            address payloadUser,
+            uint256 minOut,
+            uint256 price,
+            uint256 version,
+            uint256 attemptId,
+            uint256 observedAt,
+            uint256 decidedAt
+        ) = _decodeProtect(sys.lastRequest().payload);
+        assertEq(payloadUser, alice);
+        assertEq(version, 1);
+        assertEq(attemptId, 1);
 
         uint256 before = usdc.balanceOf(alice);
         vm.prank(proxy);
-        guard.protect(address(reactive), user, minOut, price, nonce, decidedAt);
+        guard.protect(address(reactive), payloadUser, minOut, price, version, attemptId, observedAt, decidedAt);
         uint256 paid = usdc.balanceOf(alice) - before;
 
         // 4. the guard's receipt is what settles the mirror, and both sides now say "done"
@@ -157,7 +166,7 @@ contract IntegrationTest is Test {
         vm.prank(trader);
         alpha.swapExactIn(address(weth), 3e18, 0, trader, block.timestamp + 1 hours);
         _feedPoolSwap(address(alpha)); // v1 fires, callback queued
-        (, , uint256 minOutV1, uint256 priceV1, , ) = _decodeProtect(sys.lastRequest().payload);
+        (, , uint256 minOutV1, uint256 priceV1, , , , ) = _decodeProtect(sys.lastRequest().payload);
 
         // the user changes their mind before the callback lands
         vm.startPrank(alice);
@@ -171,7 +180,7 @@ contract IntegrationTest is Test {
 
         // the stale delivery arrives
         vm.prank(proxy);
-        guard.protect(address(reactive), alice, minOutV1, priceV1, 1, block.timestamp);
+        guard.protect(address(reactive), alice, minOutV1, priceV1, 1, 1, block.timestamp, block.timestamp);
         _feedGuardEvent();
 
         assertEq(usdc.balanceOf(alice), 0); // nothing sold
@@ -180,10 +189,14 @@ contract IntegrationTest is Test {
         assertEq(reactive.ruleAt(0).nonce, 2);
         assertEq(uint256(reactive.ruleAt(0).status), uint256(PulseGuardReactive.RuleStatus.Armed));
 
-        // and v2 still protects the position: another 1 mWETH takes the venue under its own 2,300 stop
+        // and v2 still protects the position: 1 mWETH takes the venue under its own 2,300 stop. The second
+        // venue trades down with it, because a stop fires on a corroborated price and not on one alone.
         vm.prank(trader);
         alpha.swapExactIn(address(weth), 1e18, 0, trader, block.timestamp + 1 hours);
         _feedPoolSwap(address(alpha));
+        vm.prank(trader);
+        beta.swapExactIn(address(weth), 1e18, 0, trader, block.timestamp + 1 hours);
+        _feedPoolSwap(address(beta));
         assertEq(sys.requestsLength(), 2);
     }
 
@@ -250,9 +263,18 @@ contract IntegrationTest is Test {
         alpha.swapExactIn(address(usdc), 5_000e6, 0, trader, block.timestamp + 1 hours); // price back above the stop
         _feedPoolSwap(address(alpha));
 
-        (, , uint256 minOut, uint256 price, uint256 nonce, uint256 decidedAt) = _decodeProtect(sys.lastRequest().payload);
+        (
+            ,
+            ,
+            uint256 minOut,
+            uint256 price,
+            uint256 version,
+            uint256 attemptId,
+            uint256 observedAt,
+            uint256 decidedAt
+        ) = _decodeProtect(sys.lastRequest().payload);
         vm.prank(proxy);
-        guard.protect(address(reactive), user(), minOut, price, nonce, decidedAt);
+        guard.protect(address(reactive), user(), minOut, price, version, attemptId, observedAt, decidedAt);
         _feedGuardEvent(); // RuleAttemptRefused
 
         assertEq(usdc.balanceOf(alice), 0);
@@ -346,13 +368,22 @@ contract IntegrationTest is Test {
     function _decodeProtect(bytes memory payload_)
         internal
         pure
-        returns (address sender, address user, uint256 minOut, uint256 price, uint256 nonce, uint256 decidedAt)
+        returns (
+            address sender,
+            address payloadUser,
+            uint256 minOut,
+            uint256 price,
+            uint256 nonce,
+            uint256 attemptId,
+            uint256 observedAt,
+            uint256 decidedAt
+        )
     {
         require(bytes4(payload_) == PositionGuard.protect.selector, "selector");
         bytes memory args = new bytes(payload_.length - 4);
         for (uint256 i = 0; i < args.length; i++) {
             args[i] = payload_[i + 4];
         }
-        return abi.decode(args, (address, address, uint256, uint256, uint256, uint256));
+        return abi.decode(args, (address, address, uint256, uint256, uint256, uint256, uint256, uint256));
     }
 }

@@ -1,14 +1,15 @@
-# Run 1 (2026-11-29 15:33 HKT) — kept for the record
+# Run 2 — 2026-11-29 16:55 HKT. Kept for the record.
 
-The first live loop: it proved the mechanism end to end, and it also taught us two things we then
-fixed in the contracts and the demo.
+This was the second live deployment, and the one that produced the earlier 1.60 s figure: the origin trade
+landed in a Base Sepolia block, Lasna mirrored it, and the guard paid **eight Base blocks** later — 1.60 s by
+block distance — on a *different* deployment from run 3's.
 
-* It fired on a **second-venue quote that became credible again** after the execution venue moved
-  (BETA was dumped for the control run, then ALPHA fell far enough that BETA came back inside the
-  10% band). The model was right; the README's first write-up of it was not. Run 2 below records a
-  clean trigger where ALPHA's own price crosses the stop.
-* It exposed three contract-level gaps that run 2 fixes: a callback could execute a *re-armed* rule
-  (now bound by a rule version nonce), settled rules kept occupying the 32-rule mirror cap (now
-  freed), and only our own `Sync` shape was understood (now also Uniswap-V2's `Sync(uint112,uint112)`).
+It is kept because it shows the loop closing on a second, independent deployment, and because it is honest
+about what it did not yet have: no attempt identity on the callback (a duplicated delivery could spend the
+user's attempt budget), a trigger that obeyed the execution venue's quote without asking the other venue to
+agree, and a mirror that could discard a terminal event for a newer rule version. Run 3's contract fixes are
+tested against every one of those paths in `test/`.
 
-`deployments.json` and `evidence.json` in this folder are the untouched files from that run.
+`deployments.json` and `evidence.json` in this folder are the untouched files from that run. Their numbers are
+*not* the numbers quoted in the README or the submission: those come from the current `deployments.json` and
+`evidence.json` at the repository root.

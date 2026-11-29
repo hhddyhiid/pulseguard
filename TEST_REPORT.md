@@ -1,6 +1,6 @@
 # Test report — PulseGuard
 
-Generated with `forge test` on 2026-11-29: **105 passed / 0 failed** (105 tests). Regenerate with `python3 ops/test_report.py`.
+Generated with `forge test` on 2026-11-29: **132 passed / 0 failed** (132 tests). Regenerate with `python3 ops/test_report.py`.
 
 | Suite | Test | Result |
 | --- | --- | --- |
@@ -10,13 +10,25 @@ Generated with `forge test` on 2026-11-29: **105 passed / 0 failed** (105 tests)
 | IntegrationTest | `test_secondVenueSignalDoesNotFireOrEndTheRule()` | PASS |
 | IntegrationTest | `test_userReAnnouncesALostRule()` | PASS |
 | IntegrationTest | `test_wholeLoop_usingOnlyTheEventsTheContractsEmit()` | PASS |
+| PositionGuardTest | `test_abandonEndsTheRuleAndFreesTheEscrow()` | PASS |
+| PositionGuardTest | `test_abandonForAnOlderVersionIsRefused()` | PASS |
+| PositionGuardTest | `test_abandonIsAuthenticated()` | PASS |
+| PositionGuardTest | `test_absoluteFloorRefusesASaleBelowIt()` | PASS |
 | PositionGuardTest | `test_betterPriceThanTheCallbackAssumedStillExecutes()` | PASS |
 | PositionGuardTest | `test_cancelRule_freesThePosition()` | PASS |
 | PositionGuardTest | `test_cancelRule_namesTheVersionItCancels()` | PASS |
 | PositionGuardTest | `test_constructorBindsThePoolToThisPair()` | PASS |
+| PositionGuardTest | `test_duplicateDeliveryIsDiscardedAndCostsNoAttempt()` | PASS |
+| PositionGuardTest | `test_expiredDecisionIsDiscardedAndCostsNoAttempt()` | PASS |
+| PositionGuardTest | `test_fillNeverLandsBelowTheAbsoluteFloor()` | PASS |
+| PositionGuardTest | `test_fiveRefusalsEndTheRuleAndFreeTheEscrow()` | PASS |
 | PositionGuardTest | `test_fund_recordsBalance()` | PASS |
 | PositionGuardTest | `test_fund_revertsOnZero()` | PASS |
+| PositionGuardTest | `test_futureStampsAreDiscarded()` | PASS |
 | PositionGuardTest | `test_minOutBelowTheUsersFloorIsRaisedNotRefused()` | PASS |
+| PositionGuardTest | `test_newAttemptIdIsANewAttempt()` | PASS |
+| PositionGuardTest | `test_newVersionRestartsTheAttemptBudget()` | PASS |
+| PositionGuardTest | `test_olderAttemptIdCannotUndoANewerOne()` | PASS |
 | PositionGuardTest | `test_pauseBlocksNewRules()` | PASS |
 | PositionGuardTest | `test_previewFloor_matchesTheTolerance()` | PASS |
 | PositionGuardTest | `test_protect_acceptsExactlyTheUsersFloor()` | PASS |
@@ -27,13 +39,16 @@ Generated with `forge test` on 2026-11-29: **105 passed / 0 failed** (105 tests)
 | PositionGuardTest | `test_protect_revertsForUnexpectedReactiveContract()` | PASS |
 | PositionGuardTest | `test_protect_revertsWhenPaused()` | PASS |
 | PositionGuardTest | `test_protect_swapsAndPaysTheUser()` | PASS |
+| PositionGuardTest | `test_registerRule_carriesTheAbsoluteFloor()` | PASS |
 | PositionGuardTest | `test_registerRule_locksAmountAndEmits()` | PASS |
 | PositionGuardTest | `test_registerRule_rejectsAPositionTheVenueCannotPrice()` | PASS |
+| PositionGuardTest | `test_registerRule_rejectsAnAbsoluteFloorTheVenueCannotPay()` | PASS |
 | PositionGuardTest | `test_registerRule_rejectsUnusableSlippage()` | PASS |
 | PositionGuardTest | `test_registerRule_revertsAboveFreeBalance()` | PASS |
 | PositionGuardTest | `test_registerRule_revertsOnZeroStop()` | PASS |
 | PositionGuardTest | `test_registerRule_revertsWhenAlreadyActive()` | PASS |
 | PositionGuardTest | `test_ruleCapIsEnforcedOnThisSide()` | PASS |
+| PositionGuardTest | `test_stalePriceObservationIsDiscarded()` | PASS |
 | PositionGuardTest | `test_swapFailureKeepsTheRuleAndTheEscrow()` | PASS |
 | PositionGuardTest | `test_venueSpotPrice_matchesReserves()` | PASS |
 | PositionGuardTest | `test_withdraw_returnsEscrow()` | PASS |
@@ -42,15 +57,23 @@ Generated with `forge test` on 2026-11-29: **105 passed / 0 failed** (105 tests)
 | PulseGuardReactiveTest | `testFuzz_priceCrossNeverReverts(uint96,uint96)` | PASS |
 | PulseGuardReactiveTest | `test_addVenue_rejectsDuplicatesAndCap()` | PASS |
 | PulseGuardReactiveTest | `test_anomalousVenueIsReportedNotUsed()` | PASS |
+| PulseGuardReactiveTest | `test_answerForAnotherVersionIsIgnored()` | PASS |
+| PulseGuardReactiveTest | `test_capacityReclaimsDeadSlotsBeforeRejectingALiveRule()` | PASS |
+| PulseGuardReactiveTest | `test_delayedAnswerCannotClearANewerAttempt()` | PASS |
+| PulseGuardReactiveTest | `test_discardedAttemptIsAcknowledged()` | PASS |
 | PulseGuardReactiveTest | `test_execPoolMustLiveOnTheDestinationChain()` | PASS |
 | PulseGuardReactiveTest | `test_execVenueCannotBeRemovedOrRepointed()` | PASS |
+| PulseGuardReactiveTest | `test_exhaustedAttemptsEndTheRuleWithAnAbandon()` | PASS |
 | PulseGuardReactiveTest | `test_failedProtectionIsTerminal()` | PASS |
 | PulseGuardReactiveTest | `test_malformedLogIsDroppedNotReverted()` | PASS |
+| PulseGuardReactiveTest | `test_manipulatedExecutionVenueIsSuppressed()` | PASS |
 | PulseGuardReactiveTest | `test_matchingFailureEndsTheRule()` | PASS |
 | PulseGuardReactiveTest | `test_maxFiresPerReactAndCursorRotation()` | PASS |
+| PulseGuardReactiveTest | `test_newerTerminalEventIsAdoptedAndFreesTheSlot()` | PASS |
 | PulseGuardReactiveTest | `test_noCallbackWhilePriceIsAboveStop()` | PASS |
 | PulseGuardReactiveTest | `test_noCallbackWithoutExecPool()` | PASS |
 | PulseGuardReactiveTest | `test_olderRegistrationCannotReplaceANewerRule()` | PASS |
+| PulseGuardReactiveTest | `test_oneShotConfigRequiresTheDestinationFirst()` | PASS |
 | PulseGuardReactiveTest | `test_onlyOwnerCanPoke()` | PASS |
 | PulseGuardReactiveTest | `test_pause_unsubscribesEverything()` | PASS |
 | PulseGuardReactiveTest | `test_pausedContractDoesNothing()` | PASS |
@@ -73,15 +96,19 @@ Generated with `forge test` on 2026-11-29: **105 passed / 0 failed** (105 tests)
 | PulseGuardReactiveTest | `test_ruleRegistrationRejectsZeroStop()` | PASS |
 | PulseGuardReactiveTest | `test_rulesFiredTogetherArePricedSequentially()` | PASS |
 | PulseGuardReactiveTest | `test_sameVersionReAnnouncementIsAcceptedOnce()` | PASS |
+| PulseGuardReactiveTest | `test_schedulerFailureIsIsolatedToItsOwnRule()` | PASS |
 | PulseGuardReactiveTest | `test_secondVenueAloneCannotFireTheRule()` | PASS |
 | PulseGuardReactiveTest | `test_settledVersionCannotBeResurrected()` | PASS |
 | PulseGuardReactiveTest | `test_staleFailureDoesNotEndTheRearmedRule()` | PASS |
 | PulseGuardReactiveTest | `test_staleOriginLogCannotRollBackTheMirror()` | PASS |
 | PulseGuardReactiveTest | `test_staleQuoteIsNotUsed()` | PASS |
+| PulseGuardReactiveTest | `test_staleSecondVenueDoesNotBlockTheTrigger()` | PASS |
 | PulseGuardReactiveTest | `test_subscriptions_coverVenuesAndGuard()` | PASS |
 | PulseGuardReactiveTest | `test_truncatedFailurePayloadIsDroppedNotReverted()` | PASS |
 | PulseGuardReactiveTest | `test_uniswapV2SyncShapeIsMirrored()` | PASS |
+| PulseGuardReactiveTest | `test_unpriceableRuleRunsOutOfBudget()` | PASS |
 | PulseGuardReactiveTest | `test_v2PayloadWithHighBitsIsDropped()` | PASS |
+| PulseGuardReactiveTest | `test_wildOriginTimestampIsDroppedNotConverted()` | PASS |
 | PulseGuardReactiveTest | `test_wildToleranceIsRejectedNotReverted()` | PASS |
 | PulseGuardReactiveTest | `test_zeroReserveLogInvalidatesTheQuote()` | PASS |
 | PulseMathTest | `testFuzz_amountOut_neverDrainsReserve(uint96,uint64,uint64)` | PASS |

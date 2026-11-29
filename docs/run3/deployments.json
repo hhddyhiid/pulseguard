@@ -1,0 +1,55 @@
+{
+  "alpha_liquidity": "0x9e2cc4de413676f1abc555f43b01efcd524bc7de62d5ebb8def17b941991bdb8",
+  "alpha_pool": "0xDfB5Ae44a180b199Ac26CfE3D4646db048423889",
+  "base_usdc": "0x1B994732791cCbD05FAfb051DA3656c41e103292",
+  "base_weth": "0x82456e4B428faC804c368cfcCCbeb558e2abf632",
+  "beta_liquidity": "0x64ae1b6cad6734cac867f05f0b8498cc82b833ea7767863a0e9e5ea44cc5a44d",
+  "beta_pool": "0x4C9eb4A7c51e6B981C344cb36fc0f3A3100c117F",
+  "controlRuns": [
+    {
+      "alphaPrice": 2502968577097705249252,
+      "anomaly": {
+        "block": 9532397,
+        "originTx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d",
+        "price": 2221590762932157388195,
+        "referencePrice": 2502968577097705249252,
+        "tx": "0x87146c34324be258fb667182e971d6102ca40e02bbc4edd82e03070de9f65391"
+      },
+      "betaPrice": 2221590762932157388195,
+      "betaRestored": 2502533930712896632183,
+      "deviationBps": 1124,
+      "firesAfter": 8,
+      "firesBefore": 8,
+      "firesFinal": 8,
+      "resolved": "no callback",
+      "step": "beta dump",
+      "stopPrice": 2400000000000000000000,
+      "tx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d"
+    }
+  ],
+  "controls": [
+    {
+      "step": "beta dump",
+      "tx": "0x215cff0156a65eb05115086815c8f736c4a173f724551e8aebfff96011157e3d"
+    },
+    {
+      "step": "beta rebalance",
+      "tx": "0xa6dc120ab24ca7e34a0384b5f1437a5b17b6d9c90350e08f724e51de7a6a9c4a"
+    }
+  ],
+  "destination": "0x83857a851d2a901321f19460a21410cb97e352a49171aea8727dd02c793b94e0",
+  "exec_pool": "0x631105f3bd736a02a5a9479c1ab4943fc385dae12f96bb50044acdb76348c5ba",
+  "guard": "0xA0922158ae46b6EEa013885f4ed41Bb1F6860325",
+  "position_funded": "0x09f5b2ef4b8507d8c2b9ac273ff1af8484bf1068a35e7b372c189923086b80bb",
+  "reactive": "0x9189e59810b25ec585578f44dff5f11194fb646e",
+  "reactive_deploy_tx": "0x691cffdfec7cb22872d962634ce4b47612381c8526f626447e1623e0f4eab07e",
+  "rule": "0x0042776aa3921d44d9b8773b63f94670088e2081040f84e3cedc9386448f964a",
+  "rule_slippage_bps": 150,
+  "rule_stop_price": 2400000000000000000000,
+  "triggers": [
+    "0xb896c0cefbc9de67419d08a89f468e7093b8ee21ee71d98dd786fe021b1e5e20"
+  ],
+  "user": "0xe924e8e4Cbfe53252848fBE40e6BBF750CCB6842",
+  "venue_alpha": "0x4a451b7e8c75673c3959c359957b95a694cf5e67a5d56b0dc49397d27d72affd",
+  "venue_beta": "0x07389b5157231a6abc9d79801077808089a8392c6d8b9267f6a951944a13e647"
+}

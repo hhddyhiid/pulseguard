@@ -46,7 +46,7 @@ def hkt(ts):
 
 
 def test_count():
-    """Number of passing tests, read from the report's headline ("**105 passed / 0 failed**")."""
+    """Number of passing tests, read from the report's headline ("**132 passed / 0 failed**")."""
     try:
         head = open(os.path.join(ROOT, "TEST_REPORT.md")).read(400)
         m = re.search(r"(\d+)\s+passed", head)
@@ -79,20 +79,24 @@ def judge_guide(dep, ev):
     guard = last.get("guard") or {}
     control = (dep.get("controlRuns") or [{}])[-1]
     stop = stop_price(dep) / 1e18
+    floor_abs = (dep.get("rule_min_out_absolute") or 0) / 1e6
     url = {
         "origin": EXPLORER["base"] + last["origin"]["tx"],
         "reactive": EXPLORER["lasna"] + last["reactive"]["tx"],
         "callback": EXPLORER["base"] + last["callback"]["tx"],
     }
-    measured = lat.get("originToCallbackMeasured")
-    measured_line = (f"The explorer's millisecond timestamps for the same two blocks are {measured} ms apart."
-                     if measured else "Raw block timestamps are whole seconds on both chains; the block distance is "
-                                     "what the two chains can prove.")
+    measured = lat.get("measured")
+    blocks = lat.get("blocks")
+    timing = (f"{measured} ms, read from the two Base block headers' own `timestampMs` fields "
+              f"({last['origin']['timestampMs']} -> {last['callback']['timestampMs']})."
+              if measured else "Block distance only: this node does not publish millisecond stamps.")
     fires = live_uint("https://lasna-rpc.rnk.dev/", dep.get("reactive", ""), "fires()(uint256)")
     return f"""# A judge's two-minute path through PulseGuard
 
 Everything here is on public testnets and needs no wallet, no key, no setup. Every number in this file is
-generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`.
+generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`, and all of it is re-checkable
+with `python3 ops/verify_chain.py`, which re-derives the same numbers from the pinned receipts and exits
+non-zero if any of them disagrees.
 
 ## 1. Look at the loop that ran (30 s)
 
@@ -102,21 +106,26 @@ generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`.
 | Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx]({url['reactive']}) |
 | Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx]({url['callback']}) |
 
-Blocks {block_number(last['origin']['block'])} → Lasna {last['reactive']['block']} → {last['callback']['block']}: {last['blockDistance']['blocks']} Base
-blocks at 200 ms, **{lat['originToCallback'] / 1000:.2f} s** from the trade to the payment. {measured_line}
+Blocks {block_number(last['origin']['block'])} -> Lasna {last['reactive']['block']} -> {last['callback']['block']}:
+**{blocks} Base blocks of 200 ms, {(measured or 0) / 1000:.2f} s** from the trade to the payment. Timing: {timing}
+The individual hops are not observable from the two ledgers and are not claimed.
 
 The guard's own event in the callback transaction is the record: `amountIn` {(guard.get('amountIn') or 0) / 1e18:,.2f} mWETH,
-`amountOut` {(guard.get('amountOut') or 0) / 1e6:,.2f} mUSDC, `minOut` {(guard.get('minOut') or 0) / 1e6:,.2f} mUSDC, `triggerPrice`
-{(guard.get('triggerPrice') or 0) / 1e18:,.2f}, `nonce` {guard.get('nonce', '—')}. The fill cleared the floor it was promised.
+`amountOut` {(guard.get('amountOut') or 0) / 1e6:,.2f} mUSDC, `minOut` {(guard.get('effectiveMinOut') or 0) / 1e6:,.2f} mUSDC,
+`triggerPrice` {(guard.get('triggerPrice') or 0) / 1e18:,.2f}, `nonce` {guard.get('nonce', '—')}, `attemptId` {guard.get('attemptId', '—')}.
+The delivered `protect(...)` payload is identical to the one Lasna asked for, field by field, with the proxy
+filling in the sender.
 
 ## 2. Check that it is selective, not "anything fires" (20 s)
 
-The control run dumped 5 mWETH into the *second* venue first. That quote fell to
-{control.get('betaPrice', 0) / 1e18:,.2f} — {(control.get('deviationBps') or 0) / 100:.1f}% away from the execution venue and
-**below** the {stop:,.0f} stop, so a naive "cheapest quote" implementation would have fired every armed rule.
-`fires()` stayed at {control.get('firesBefore', 0)} before and {control.get('firesFinal', 0)} after the round trip, and the reactive
-contract emitted `VenueAnomaly` about the manipulated venue
-({str((control.get('anomaly') or {}).get('tx') or 'n/a')}). Both transactions are in `deployments.json`.
+The control run pushed the *execution* venue - the pool the position would be sold into - to
+{(control.get('alphaPrice') or 0) / 1e18:,.2f}, {(control.get('deviationBps') or 0) / 100:.1f}% away from the second venue and **below** the
+{stop:,.0f} stop. That is what a manipulated pool looks like, and the answer was no callback at all: `fires()`
+stayed at {control.get('firesBefore', 0)} before and {control.get('firesFinal', 0)} after the round trip, and the reactive contract emitted
+`VenueAnomaly` - the event names the venue whose quote was compared, with that quote and the execution
+venue's price - in the Lasna transaction that consumed the dislocation
+({str((control.get('anomaly') or {}).get('tx') or 'n/a')}). The rule stayed armed throughout and nothing was sold.
+`ops/verify_chain.py` also checks that the anomaly transaction contains no `ProtectionRequested`.
 
 ## 3. Confirm the mirror is real state, not a pass-through (20 s)
 
@@ -126,46 +135,55 @@ Read the reactive contract on Lasna (any explorer or `cast`):
 venuesLength()          -> 2
 venueAt(0).usdcReserve, .wethReserve   -> the reserves it last read from the origin logs
 rulesLength()           -> 0     (the settled rule freed its slot)
-currentTriggerPrice()   -> the execution venue's own mirrored quote
-fires()                 -> {fires}   (this run's request is the last one; the counter also counts the
-                                     earlier attempts this deployment made on the way here)
+currentTriggerPrice()   -> the execution venue's own mirrored quote, or 0 when it is stale
+fires()                 -> {fires}
 ```
 
-
-The price is arithmetic over reserves it mirrored itself, the `minOut` in the callback payload was computed
-from those reserves at fire time, and the rule table is empty because the protection settled it.
+The price the rule was judged on is arithmetic over reserves the mirror read itself; the `minOut` in the
+callback payload was computed from those reserves at fire time; the rule table is empty because the
+protection settled it. The dashboard renders a zero quote as "quote unavailable or expired" rather than as a
+price of 0.00.
 
 ## 4. Read the code in the order the work happens (40 s)
 
-1. `src/reactive/PulseGuardReactive.sol` — `react()` dispatch, the reserve mirror (decimals, bounds,
-   watermark, invalidated quotes), the anomaly report, the rule table with a rotating cursor, the floor
-   `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the state machine.
-2. `src/guard/PositionGuard.sol` — escrow, the two authentication modifiers, then the checks that make the
-   paying chain the authority: rule version, decision age measured from the trigger, the venue's own spot
-   price, the user's own slippage floor, atomic payout.
-3. `src/amm/PulsePool.sol` — the venue; every trade emits `Swap` carrying the post-trade reserves.
-4. `test/` — {test_count()} tests, including `test/Integration.t.sol`, which runs both real contracts and lets
-   their own events be the only channel between them (cancel, re-arm, a late callback, a manipulated venue).
+1. `src/reactive/PulseGuardReactive.sol` - `react()` dispatch, the reserve mirror (decimals, bounds,
+   watermark, invalidated quotes, bounded timestamps), the corroboration rule, the rule table with a rotating
+   cursor, the floor `amountOut = f·in·R_out/(R_in + f·in)` with the curve re-priced between fires, the
+   numbered attempts, the isolated scheduler call and the bounded `abandon`.
+2. `src/guard/PositionGuard.sol` - escrow, the two authentication modifiers, then the checks that make the
+   paying chain the authority: rule version, attempt id, decision age *and* price age, the venue's own spot
+   price, the user's slippage tolerance and absolute floor, atomic payout.
+3. `src/amm/PulsePool.sol` - the venue; every trade emits `Swap` carrying the post-trade reserves.
+4. `test/` - {test_count()} tests, including `test/Integration.t.sol`, which runs both real contracts and lets
+   their own events be the only channel between them (cancel, re-arm, a late callback, a dislocated venue).
+
+The user's absolute floor on this deployment was **{floor_abs:,.2f} mUSDC** for the whole position: below it the
+guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., "BELOW_USER_FLOOR")`).
 
 ## 5. Reproduce it (optional)
 
 ```bash
 make verify      # build + {test_count()} tests + the whole loop, including the control, on a local chain
+python3 ops/verify_chain.py   # re-derive the recorded numbers from the chain, no key needed
 ```
 
 `make verify` needs only Foundry. The testnet path is in the README (it needs testnet tokens, which is the
 only reason it is not part of `make verify`).
 
-## What we would tell a judge we are least sure about
+## What we are least sure about (stated, not hidden)
 
-* The 10% deviation band and the fee assumptions are demo choices, not research results.
-* A stop is judged (and filled) at the execution venue only; with two venues a genuine single-venue crash
-  and a manipulation of that same venue cannot be told apart, and defending the venue itself needs an
-  independent reference we do not claim to have.
-* Latency is block distance on 200 ms blocks, cross-checked with the explorer's millisecond timestamps;
-  the reactive leg cannot be split finer than that from chain data alone.
+* The 10% corroboration band and the venue fee are demo choices, not research results. Two venues agreeing is
+  much harder to fake than one, but it is not an oracle; the user's absolute floor is the backstop, and a
+  production version would add a time-weighted reference and more venues.
+* A genuine single-venue crash looks like a manipulation to this design, and the answer is to refuse to act.
+  That is deliberate, and it is why the absolute floor exists.
+* Latency is block distance on 200 ms blocks, measured from the node's own header stamps. The split between
+  relay, Lasna execution and delivery is not observable from either chain and is not claimed.
 * The mirrored rule table is a shared resource (32 rules, guard capped at 28); a griefer can fill it with
   dust. Production would charge rent per slot.
+* The callback proxy is trusted to say who called, and that proxy is upgradeable and operated by Reactive
+  Network. The guard is built so a wrong payload can waste gas but cannot choose the venue, the price or the
+  floor.
 """
 
 
@@ -174,23 +192,26 @@ def submission(dep, ev):
     lat = last["latencyMs"]
     control = (dep.get("controlRuns") or [{}])[-1]
     stop = stop_price(dep) / 1e18
-    measured = lat.get("originToCallbackMeasured")
-    return f"""# DoraHacks submission — the exact text for each field
+    measured = lat.get("measured")
+    reserves_after = last["origin"].get("poolReservesAfter") or [0, 1]
+    after_price = (reserves_after[0] * 1e12) / (reserves_after[1] or 1)
+    again = (f"{(measured or 0) / 1000:.2f} s from the origin trade to the payment, measured from the two Base "
+             f"block headers' own timestampMs fields ({last['origin']['timestampMs']} -> "
+             f"{last['callback']['timestampMs']}, {lat.get('blocks')} blocks)")
+    return f"""# DoraHacks submission - the text for each field
 
-Generated from the recorded run by `ops/fill_docs.py`. Do not edit a number here without changing the
-record it comes from.
+Generated from the recorded run by `ops/fill_docs.py`; regenerate instead of editing a number by hand.
 
 ## Build page
 
 **Name**
-PulseGuard — a cross-chain stop-loss that refuses a manipulated price
+PulseGuard - a cross-chain stop-loss that will not act on one venue's price
 
 **Brief description (the one-line card)**
-Two Base Sepolia venues feed a Reactive Lasna contract that mirrors their reserves, prices the execution
-venue, computes the exact minOut floor from those reserves and calls a guard that re-verifies the venue on
-Base Sepolia before it sells. Recorded loop: {lat['originToCallback'] / 1000:.2f} s end to end, plus a control
-run that dumps 5 mWETH into the second venue ({(control.get('deviationBps') or 0) / 100:.1f}% away, below the stop) and fires
-nothing.
+Two Base Sepolia venues feed a Reactive Lasna contract that mirrors their reserves, requires the venues to
+agree before a stop can fire, computes the exact minOut floor and calls a guard that re-verifies the venue and
+the user's own floors on Base Sepolia before it sells. Recorded loop: {again}. Control: one venue pushed
+{(control.get('deviationBps') or 0) / 100:.1f}% through the stop while the other still quotes the market - no callback, no sale.
 
 **Tags**
 Reactive Network · DeFi · Base · Cross-chain · Solidity
@@ -198,8 +219,8 @@ Reactive Network · DeFi · Base · Cross-chain · Solidity
 **GitHub**
 https://github.com/hhddyhiid/pulseguard
 
-**Video (direct .mp4)**
-https://github.com/hhddyhiid/pulseguard/raw/main/demo.mp4
+**Video (direct .mp4, served as video/mp4)**
+https://check.amerb.com/pulseguard/pulseguard-demo-v4.mp4
 
 ## Organizer questions
 
@@ -211,44 +232,44 @@ Reactive **Lasna testnet** (chain 5318007):
 Base Sepolia (chain 84532):
 `PositionGuard` = {dep.get('guard', '—')}
 `PulsePool` ALPHA (execution venue) = {dep.get('alpha_pool', '—')}
-`PulsePool` BETA (second venue) = {dep.get('beta_pool', '—')}
+`PulsePool` BETA (corroborating venue) = {dep.get('beta_pool', '—')}
 `TestAsset` mUSDC = {dep.get('base_usdc', '—')}
 `TestAsset` mWETH = {dep.get('base_weth', '—')}
 
 **Transaction hashes showing the full loop, from origin event to callback**
 
-Origin event (Base Sepolia, a 3 mWETH sell into ALPHA):
+Origin event (Base Sepolia, a 3 mWETH sell into ALPHA: the quote moves to
+{after_price:,.2f} USDC/WETH, under the {stop:,.0f} stop):
 {last['origin']['tx']}
-Reactive transaction (Lasna, `trigger(contract, log)` → `requestCallback`):
+Reactive transaction (Lasna: mirrors the reserves, requires the second venue to agree, computes minOut and
+requests the callback):
 {last['reactive']['tx']}
-Callback (Base Sepolia, callback proxy → `protect()`, the guard sells and pays the owner):
+Callback (Base Sepolia: callback proxy -> `protect()`, the guard re-reads the venue and its floors, sells and
+pays the owner):
 {last['callback']['tx']}
 
 **For Every Second Counts: what full-loop latency did you measure, and how?**
 
-{lat['originToCallback'] / 1000:.2f} s from the origin trade to the payment, measured the one way that is
-defensible on two chains: Base Sepolia block distance ({last['blockDistance']['blocks']} blocks × 200 ms){", cross-checked by the block-level millisecond timestamps of those two blocks (" + str(measured) + " ms apart)" if measured else ""}.
-The split is quoted at each chain's own block granularity — Base 200 ms, Lasna 1 s — so the halves do not
-add up and are not meant to: origin → reactive falls inside one second
-({lat['originToReactive'] / 1000:.0f} s of clock skew between the two chains' block stamps) and the reactive leg
-to the callback is {lat['reactiveToCallback'] / 1000:.0f} s at Lasna's second resolution.
-`ops/latency.py` re-derives all three hashes from the chain — the Lasna transaction by the origin hash embedded
-in its payload, the callback by the user and minOut in the guard's `RuleProtected` event — and writes
-`evidence.json`; nothing in the figures is copied from notes.
+{again}. The two Base blocks are the measurement's whole basis: `ops/verify_chain.py` reads those headers
+again and asserts the millisecond difference equals the recorded one. The individual hops - relay, Lasna
+execution, delivery - cannot be separated from either ledger, so they are not quoted.
 
 **Was this your first time building with Reactive? Your first smart contract?**
 
-First Reactive project. The reactive contract is not a relay: it mirrors reserves and rules, prices the venue,
-computes the floor, runs a per-rule state machine and refuses payloads it cannot use.
+First Reactive project. The reactive contract is not a relay: it mirrors reserves and rules, corroborates
+prices across venues, numbers every attempt, runs a per-rule state machine with a bounded attempt budget, and
+refuses payloads it cannot use.
 
 **What was the hardest part of building with Reactive?**
 
-Making the two chains agree. The first version let a callback queued for one rule version settle a rule the
-user had re-armed, and it let a manipulated second venue decide a sale the guard then refused — in both cases
-Base Sepolia and Lasna ended up with different beliefs about the same position. The fix was to put the version
-in every event, measure a decision's age from the trigger rather than the order, judge the stop at the venue
-that will fill it, and let the guard re-verify everything it can see on its own chain. `test/Integration.t.sol`
-now runs both real contracts and lets their own events be the only channel.
+Making the two chains agree, and keeping them agreeing under hostile input. Seven concrete failures were found
+by running adversarial reviews against the deployed code, and each is now a test: a terminal event for a newer
+rule version that the mirror discarded (so a dead rule could keep a slot and a late registration could revive
+it); an attempt budget that a duplicated delivery could spend in one go; a retry path that depended on a fresh
+log, so an unpriceable rule could hold a position's escrow for ever; a retry that stamped a new time on an old
+quote; one rule's scheduling failure unwinding every other rule in the same reaction; a one-shot configuration
+order that could permanently bind a venue on the wrong chain; and a trigger that obeyed a single venue's
+dislocated price. Every fix is paired with the test that would have caught it - see `TEST_REPORT.md`.
 
 **How did you hear about the buildathon?**
 
