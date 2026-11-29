@@ -1,60 +1,62 @@
 # Submission pack — what is ready and what is left
 
-Nothing in this folder has been registered, submitted, or published anywhere. Registration and
-submission are the entrant's own acts, and DoraHacks' terms require a minor's parent or guardian to
-give permission and directly supervise the account, so those steps stay with the entrant.
+Everything in this folder is live on public testnets. The only thing still open is the entrant's own
+act of registering and pressing **Submit Build** on DoraHacks, which the parent/guardian supervises
+per DoraHacks' terms.
 
-## Status on 2026-11-28 20:10 HKT
+## Status on 2026-11-29 15:33 HKT
 
-Code, tests, docs, dashboard, video pipeline and the local end-to-end proof are **done**. The two
-items that are still empty are the **testnet addresses** and the **three transaction hashes**: every
-free Base Sepolia faucet needed a mainnet balance, an account, or a connected wallet, and the only
-no-login faucet (pk910 PoW) was producing ~0.002 SepETH/hour against a 0.05 minimum claim.
-`scheduled-actions/⚡-pulseguard-測試幣到位就自動部署/` finishes those two items automatically once the
-throwaway wallet `0x9727D5C6F0c31F3d6e1f9DeB4aA370612D8141f3` is funded — it runs `ops/deploy.py`,
-`ops/latency.py`, `ops/fill_readme.py` and `ops/build_video.py` in order and reports the hashes.
-
-## Ready
-
-| Item | Where |
-| --- | --- |
-| Public-repo-ready project (MIT, no external dependencies beyond forge-std) | this folder |
-| Tests | `forge test` → 72 passing, `TEST_REPORT.md` |
-| Deployed addresses on Lasna + Base Sepolia | `deployments.json` (written by `ops/deploy.py`) |
-| Three transaction hashes proving the loop | `evidence.json` (written by `ops/latency.py`) |
-| Latency measurement | `evidence.json` (`latencyMs`), README §4 |
-| Demo video under three minutes | `ops/build_video.py` → `demo.mp4` (script: `docs/DEMO_SCRIPT.md`) |
-| Dashboard | `dashboard/index.html` (static, reads public RPCs) |
-| Reproducible deployment | `ops/deploy.py` (idempotent), `ops/latency.py` |
+| Item | State | Where |
+| --- | --- | --- |
+| Contracts on Reactive Lasna | deployed | `PulseGuardReactive` `0x8722b89F71CAf7da7B059C205F5bBf190882EC4E` |
+| Contracts on Base Sepolia | deployed | 2 venues, guard, 2 test assets — README §3 |
+| Full loop (origin → reactive → callback) | executed and recorded | `evidence.json`, README §4 |
+| End-to-end latency | ≈2 s (nine 200 ms Base blocks) | `evidence.json` |
+| Control run (manipulated venue must not fire) | executed, `fires()` stayed 0 | `deployments.json` → `controls` |
+| Tests | 72 passed / 0 failed | `forge test`, `TEST_REPORT.md` |
+| Public repository | public, MIT | https://github.com/hhddyhiid/pulseguard |
+| Demo video (< 3 min) | rendered from the real hashes | `demo.mp4` |
+| Dashboard | static, reads public RPCs | `dashboard/index.html` |
 
 ## What the submission form asks for, and what to paste
 
 DoraHacks → Reactive Omni Buildathon → **Submit Build** → track **Every Second Counts**.
 
-1. **GitHub/GitLab/Bitbucket link** — the repository must be public *and* open-source at submission
-   time. Publish this folder as-is (`.env.testnet` and build artefacts are already ignored).
-2. **Deployed contract addresses** — the four addresses from README §3.
-3. **Transaction hashes showing the full loop** — the three hashes from README §4 (origin event,
-   reactive transaction, callback). They are also in `evidence.json` with explorer links.
+1. **Repository link** — https://github.com/hhddyhiid/pulseguard (public, MIT, open source).
+2. **Deployed contract addresses**
+   - Lasna: `0x8722b89F71CAf7da7B059C205F5bBf190882EC4E`
+   - Base Sepolia ALPHA: `0x60e6fD6cc2a2D40110737235E53Ca3a50cA025FB`
+   - Base Sepolia BETA: `0x8E1B832aF231D24Fb9B77313974911229a82EB70`
+   - Base Sepolia guard: `0x566a9f8A425B4395bf9885dD9daA5F55dB6ACe85`
+   - Base Sepolia mUSDC / mWETH: `0x4933F147F652EDe344F04268a8BF2236308Db673` / `0xF2FA595E3eD1BDD170593EFcAC1F93d17BE194b0`
+3. **Transaction hashes for the full loop**
+   - origin: `0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8`
+   - reactive: `0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f`
+   - callback: `0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477`
 4. **Demo video (under 3 minutes)** — `demo.mp4`.
-5. **Description** — README §1–§2 is written for exactly this box: the problem, why the reactive
-   contract is not bolted on, the measured latency.
+5. **Description** — README §1–§2 (problem, why the reactive contract is not bolted on, measured latency).
 
 ## Steps that need the entrant
 
-1. Create or log into the DoraHacks account — a minor account needs parental permission and direct
-   supervision per DoraHacks' terms; this is a family decision, not something an assistant can take.
-2. Publish the repository (public, open-source) under the entrant's own GitHub account.
-3. Press **Register** on the hackathon page, then **Submit Build** with the items above.
-4. Deadline: **2026-12-06 05:00 HKT** (2026-12-05 20:00 UTC). Submissions closed at that minute; the
-   build itself is finished and needs no further work.
+1. Log into the DoraHacks account — a minor account needs parental permission and direct supervision
+   per DoraHacks' terms; this is a family decision.
+2. Press **Register** on the hackathon page (if not already registered), then **Submit Build** with the
+   items above.
+3. Deadline: **2026-12-05 20:00 UTC = 2026-12-06 04:00 HKT**.
 
 ## Honest notes for whoever submits
 
-* The whole prototype runs on Base Sepolia with Reactive Lasna, which is exactly the network the
-  track asks for. The second venue is a second Base Sepolia pool (two DEXes quoting the same pair);
-  the contract supports venues on other chains via the same `addVenue(chainId, pool, …)` call.
-* The latency numbers are block-timestamp differences of the three real transactions, not estimates.
+* Everything ran on Base Sepolia with Reactive Lasna, the exact network the track asks for. The second
+  venue is a second Base Sepolia pool (two DEXes quoting the same pair, which is the shape of the real
+  problem); the contract supports venues on other chains through the same `addVenue(chainId, …)` call.
+* The latency is the block-timestamp difference of three real transactions, at the 1-second resolution
+  of those timestamps; the sub-second detail is that the reactive block shares the origin block's
+  second and the callback landed nine Base blocks (≈1.8 s) later.
 * The tokens are mintable test assets; there is no mainnet deployment and no real money anywhere.
+* The Reactve contract's subscriptions are paid per execution: it must keep a REACT reserve. On Lasna
+  the base fee is a flat 100 gwei, so a `react()` costs ~0.01–0.03 lREACT. Funding it is
+  `depositTo(reactiveContract)` on the system contract (`0x8888…8888`) — a plain transfer to the
+  contract raises its balance but does not settle debt, and any outstanding debt blocks execution.
+  README §8 documents this because it is the one operational trap on this network.
 * If asked "why not just a keeper": README §1 and §7 answer it, and `docs/ARCHITECTURE.md` has the
   failure-mode table (dead callback, stale mirror, slippage, debt) that a keeper would hide.

@@ -92,8 +92,9 @@ def parse_json(out):
     return json.loads(out[start:])
 
 
-def cast_call(chain, target, signature, *args):
-    out = run("cast", "call", target, signature, *[str(a) for a in args], "--rpc-url", RPC[chain]).stdout.strip()
+def cast_call(chain, target, signature, *args, json_out=False):
+    extra = ["--json"] if json_out else []
+    out = run("cast", "call", target, signature, *[str(a) for a in args], "--rpc-url", RPC[chain], *extra).stdout.strip()
     return out
 
 
@@ -241,7 +242,15 @@ def cmd_contracts():
     guard = step(
         state,
         "guard",
-        lambda: deploy("base", "guard/PositionGuard", CALLBACK_PROXY["base"], reactive, weth, usdc, value=int(0.002 * E18))[0],
+        lambda: deploy(
+            "base",
+            "guard/PositionGuard",
+            CALLBACK_PROXY["base"],
+            reactive,
+            weth,
+            usdc,
+            value=int(float(os.environ.get("GUARD_SEED", "0.0004")) * E18),
+        )[0],
     )
 
     # 6. Point the guard at the venue it will sell into.
@@ -317,8 +326,60 @@ def cmd_rule():
         print(f"[done] rule armed (stop 2,400 USDC/WETH): {tx}")
 
 
+def wait_mirror(state, timeout=240):
+    """Wait until the reactive side has actually consumed the Base Sepolia logs.
+
+    Lasna is a separate chain: the venue reserves and the armed rule only exist in the reactive
+    mirror after the system contract has replayed the origin logs into `react()`. Firing the
+    origin trade before that would produce no callback at all, so every trigger waits here.
+    """
+    deadline_at = time.time() + timeout
+    while time.time() < deadline_at:
+        venues = dec(cast_call("lasna", state["reactive"], "venuesLength()"))
+        mirrored = 0
+        if venues:
+            for i in range(venues):
+                raw = cast_call("lasna", state["reactive"], "venueAt(uint256)", i, json_out=True)
+                try:
+                    fields = json.loads(raw)
+                    if isinstance(fields, dict):
+                        fields = list(fields.values())
+                except json.JSONDecodeError:
+                    fields = []
+                if len(fields) >= 7 and int(fields[6]) > 0:
+                    mirrored += 1
+        rules = dec(cast_call("lasna", state["reactive"], "rulesLength()"))
+        status = None
+        if rules:
+            raw = cast_call("lasna", state["reactive"], "ruleAt(uint256)", 0, json_out=True)
+            try:
+                fields = json.loads(raw)
+                if isinstance(fields, dict):
+                    fields = list(fields.values())
+                if len(fields) >= 4:
+                    status = int(fields[3])
+            except json.JSONDecodeError:
+                status = None
+        print(f"  mirror: venues={venues} with reserve={mirrored} rules={rules} status={status}")
+        if venues and mirrored == venues and rules >= 1 and status == 1:
+            print("  mirror warm: reserves and armed rule are visible on Lasna")
+            return True
+        time.sleep(6)
+    print("  mirror not warm in time - check the reactive contract balance and the subscription")
+    return False
+
+
+def cmd_sync():
+    state = load_state()
+    ok = wait_mirror(state)
+    print(json.dumps(state, indent=2))
+    if not ok:
+        raise SystemExit(2)
+
+
 def cmd_trigger():
     state = load_state()
+    wait_mirror(state)
     amount_in = int(1.5 * E18)  # ~7% price drop on ALPHA
     tx = cast_send("base", state["alpha_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
                    state["base_weth"], amount_in, 0, ADDRESS, deadline())
@@ -374,6 +435,7 @@ def cmd_status():
 
 COMMANDS = {
     "check": cmd_check,
+    "sync": cmd_sync,
     "contracts": cmd_contracts,
     "liquidity": cmd_liquidity,
     "rule": cmd_rule,

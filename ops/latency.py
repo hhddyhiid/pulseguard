@@ -36,7 +36,11 @@ EXPLORER_TX = {
 
 def rpc(chain, method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    request = urllib.request.Request(RPC[chain], data=body, headers={"Content-Type": "application/json"})
+    request = urllib.request.Request(
+        RPC[chain],
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": "pulseguard-evidence/1.0"},
+    )
     with urllib.request.urlopen(request, timeout=30) as response:
         payload = json.loads(response.read())
     if "error" in payload:
@@ -57,21 +61,63 @@ def logs(chain, address, from_block, to_block):
     )
 
 
-def find_tx_by_log(chain, address, start_block, timeout=180):
-    """Waits for the next log emitted by `address` and returns its transaction hash."""
+def find_tx_by_log(chain, address, start_block, timeout=180, last=True, chunk=100):
+    """Finds a log emitted by `address` at or after `start_block`.
+
+    `last=True` scans the given window once and returns the most recent log
+    (used when the log already exists); `last=False` waits for the next log after
+    `start_block` (the callback leg). Ranges are queried in chunks because public
+    RPCs reject wide `eth_getLogs` ranges.
+    """
     deadline = time.time() + timeout
-    latest = int(rpc(chain, "eth_blockNumber", []), 16)
     cursor = start_block
+    found_entries = []
     while time.time() < deadline:
         head = int(rpc(chain, "eth_blockNumber", []), 16)
         if head >= cursor:
-            found = logs(chain, address, cursor, head)
-            if found:
-                entry = found[0]
-                return entry["transactionHash"], int(entry["blockNumber"], 16)
+            block = cursor
+            while block <= head:
+                upper = min(block + chunk - 1, head)
+                found_entries.extend(logs(chain, address, block, upper))
+                block = upper + 1
             cursor = head + 1
+            if found_entries:
+                entry = found_entries[-1] if last else found_entries[0]
+                return entry["transactionHash"], int(entry["blockNumber"], 16)
+        if last:
+            break
         time.sleep(2)
     raise SystemExit(f"no log from {address} on {chain} within {timeout}s")
+
+
+PROTECTION_REQUESTED_TOPIC = "0x371c46b7e114ce8f5bb5ca4b4a0896ea8ee96ddd8ca109119072b1f716f3562c"
+
+
+def find_fire(state, origin_ts, lookback=900):
+    """Find the Lasna transaction that ran `react()` for the trigger.
+
+    The reactive contract emits `ProtectionRequested` inside the same Lasna transaction the system
+    contract used to feed it the origin log, so the log's transaction hash *is* the reactive leg.
+    """
+    head = _latest("lasna")
+    entries = rpc(
+        "lasna",
+        "eth_getLogs",
+        [
+            {
+                "address": state["reactive"],
+                "topics": [PROTECTION_REQUESTED_TOPIC],
+                "fromBlock": hex(max(1, head - lookback)),
+                "toBlock": hex(head),
+            }
+        ],
+    )
+    for entry in entries:
+        block = int(entry["blockNumber"], 16)
+        ts, _ = block_timestamp("lasna", block)
+        if ts >= origin_ts - 5:
+            return entry["transactionHash"], block
+    raise SystemExit("no ProtectionRequested log on Lasna for this trigger")
 
 
 def main():
@@ -85,11 +131,11 @@ def main():
 
     print(f"origin tx      {origin_tx}  block {origin_block_number}")
     print("waiting for the reactive leg on Lasna ...")
-    reactive_tx, reactive_block = find_tx_by_log("lasna", reactive, max(1, _latest("lasna") - 50), timeout=240)
+    reactive_tx, reactive_block = find_fire(STATE, origin_ts)
     reactive_ts, _ = block_timestamp("lasna", reactive_block)
 
     print("waiting for the callback on Base Sepolia ...")
-    callback_tx, callback_block = find_tx_by_log("base", guard, origin_block, timeout=240)
+    callback_tx, callback_block = find_tx_by_log("base", guard, origin_block, timeout=240, last=False)
     callback_ts, _ = block_timestamp("base", callback_block)
 
     record = {

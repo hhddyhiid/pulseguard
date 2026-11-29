@@ -1,0 +1,37 @@
+[
+  {
+    "loop": "origin event -> reactive -> callback",
+    "origin": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "tx": "0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8",
+      "block": "0x3e1055e",
+      "timestamp": 1795937593,
+      "explorer": "https://sepolia.basescan.org/tx/0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8"
+    },
+    "reactive": {
+      "chain": "Reactive Lasna",
+      "chainId": 5318007,
+      "contract": "0x8722b89F71CAf7da7B059C205F5bBf190882EC4E",
+      "tx": "0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f",
+      "block": 9519305,
+      "timestamp": 1795937593,
+      "explorer": "https://lasna.reactscan.net/tx/0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f"
+    },
+    "callback": {
+      "chain": "Base Sepolia",
+      "chainId": 84532,
+      "contract": "0x566a9f8A425B4395bf9885dD9daA5F55dB6ACe85",
+      "tx": "0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477",
+      "block": 65078631,
+      "timestamp": 1795937595,
+      "explorer": "https://sepolia.basescan.org/tx/0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477"
+    },
+    "latencyMs": {
+      "originToReactive": 0,
+      "reactiveToCallback": 2000,
+      "originToCallback": 2000
+    },
+    "recordedAt": 1795938433
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "alpha_liquidity": "0xf5773fd42d25516a46b39f8f4054244f248e580df10d8295a8aca219380f9091",
+  "alpha_pool": "0x60e6fD6cc2a2D40110737235E53Ca3a50cA025FB",
+  "base_usdc": "0x4933F147F652EDe344F04268a8BF2236308Db673",
+  "base_weth": "0xF2FA595E3eD1BDD170593EFcAC1F93d17BE194b0",
+  "beta_liquidity": "0xa4e58dc62c84b69603f0c1c635386990d16a4c74357581b41aa1bb127ceb4462",
+  "beta_pool": "0x8E1B832aF231D24Fb9B77313974911229a82EB70",
+  "controls": [
+    "0xc23132e02fd2d92fad4ba268bee9c1d61e5f0be02d7d44cbe6a7068b9ddafeec"
+  ],
+  "destination": "0xa8ceddfaaaad15653131447ab4c08cec624c908cd40ad6875c4dbde364240e61",
+  "exec_pool": "0xd5e882c0546aeb28db2263f3995224cd000b290a6f95a3fc29ab3e3eab067bd6",
+  "guard": "0x566a9f8A425B4395bf9885dD9daA5F55dB6ACe85",
+  "guard_pool": "0x72a4de27fb6c50d6a36dfe55c272a40c6fe67cd29418415d602337236ea6814d",
+  "position_funded": "0x05adc4e218ce7ffef1a6669808d920598db7ac4bce08d8b8c4baa5e9dec7bbfb",
+  "reactive": "0x8722b89F71CAf7da7B059C205F5bBf190882EC4E",
+  "rule": "0x345c43e593d5e1f8d350352b2d02d6da8aeb92724cde098b29c28f2fa3efe8e6",
+  "triggers": [
+    "0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8"
+  ],
+  "user": "0x9727D5C6F0c31F3d6e1f9DeB4aA370612D8141f3",
+  "venue_alpha": "0x930872024b91ac5f55c6243b2564a77323a82849997fe9ce95269dd7ad4d7d57",
+  "venue_beta": "0xd487de0ee68d81aec4401fc481ed8c80d73b9901c88aab9e8c6e0a210e5e26ef"
+}

@@ -18,15 +18,15 @@ BETA pool: second quote     ─log──▶  rule, computes the exact minOut flo
 ```
 
 
-> **Status (2026-11-28 20:10 HKT).** Everything except the testnet deployment is finished and
-> verified: 72 tests pass, and `ops/local_demo.py` runs the full loop (event → `react()` → callback →
-> protection) on a bare anvil chain — see [`docs/LOCAL_DEMO_OUTPUT.txt`](docs/LOCAL_DEMO_OUTPUT.txt).
-> The on-chain evidence is the one remaining piece: every free faucet for Base Sepolia required a
-> mainnet balance, an account, or a connected wallet, and the no-login PoW faucet was returning
-> ~0.002 SepETH/hour against a 0.05 minimum claim, so it could not be finished in one sitting.
-> `scheduled-actions/⚡-pulseguard-測試幣到位就自動部署/` watches the throwaway wallet and runs the
-> steps below automatically the moment testnet ETH arrives. Nothing has been registered or submitted
-> on DoraHacks.
+> **Status (2026-11-29 15:33 HKT).** Live on testnet, end to end. The reactive contract is deployed on
+> Reactive Lasna, the two venues and the guard on Base Sepolia, and one recorded loop shows the whole
+> chain of custody: a 1.5 mWETH sell moved ALPHA from 2,500 to 2,323 USDC/WETH → the Lasna contract
+> mirrored the new reserves, evaluated rule #0 (stop 2,400), computed a `minOut` of **4,641.28 mUSDC**
+> from those reserves and requested the callback → the proxy delivered `protect()` on Base Sepolia and
+> the guard sold the escrowed 2 mWETH for **4,688.74 mUSDC** paid to the owner, ~2 s after the trade.
+> A control run dumped 5 mWETH into the second venue first and fired nothing (the anomaly filter kept
+> the rule armed), so the loop is demonstrably selective, not "anything fires". Tests: **72/72 pass**.
+> `ops/deploy.py` is idempotent and every hash below is on a public explorer.
 
 ## 1. The problem it solves
 
@@ -98,37 +98,37 @@ rule is disarmed, and the reactive side learns about it through the same event l
 
 | Contract | Address |
 | --- | --- |
-| `PulseGuardReactive` | `{{REACTIVE_ADDR}}` |
+| `PulseGuardReactive` | `0x8722b89F71CAf7da7B059C205F5bBf190882EC4E` |
 
 **Base Sepolia (chain 84532, ETH)**
 
 | Contract | Address |
 | --- | --- |
-| `TestAsset` mUSDC (6) | `{{USDC}}` |
-| `TestAsset` mWETH (18) | `{{WETH}}` |
-| `PulsePool` ALPHA (fee 30 bps) | `{{ALPHA_POOL}}` |
-| `PulsePool` BETA (fee 30 bps) | `{{BETA_POOL}}` |
-| `PositionGuard` (callback proxy `0x476F44b11F5C942c58f4c8E3d0300E5710743585`) | `{{GUARD_ADDR}}` |
+| `TestAsset` mUSDC (6) | `0x4933F147F652EDe344F04268a8BF2236308Db673` |
+| `TestAsset` mWETH (18) | `0xF2FA595E3eD1BDD170593EFcAC1F93d17BE194b0` |
+| `PulsePool` ALPHA (fee 30 bps) | `0x60e6fD6cc2a2D40110737235E53Ca3a50cA025FB` |
+| `PulsePool` BETA (fee 30 bps) | `0x8E1B832aF231D24Fb9B77313974911229a82EB70` |
+| `PositionGuard` (callback proxy `0x476F44b11F5C942c58f4c8E3d0300E5710743585`) | `0x566a9f8A425B4395bf9885dD9daA5F55dB6ACe85` |
 
-Deployer / demo user (throwaway testnet key, `.env.testnet`): `{{USER}}`
+Deployer / demo user (throwaway testnet key, `.env.testnet`): `0x9727D5C6F0c31F3d6e1f9DeB4aA370612D8141f3`
 
 ## 4. The loop, with real transactions
 
 | # | Chain | What | Transaction |
 | --- | --- | --- | --- |
-| 1 | Base Sepolia | A trader sells 1.5 mWETH into ALPHA, moving that venue's quote from 2,500 to 2,323 USDC/WETH while BETA still says 2,500 | [`{{TX_ORIGIN}}`]({{URL_ORIGIN}}) |
-| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees rule `#0` breached, computes `minOut`, requests the callback | [`{{TX_REACTIVE}}`]({{URL_REACTIVE}}) |
-| 3 | Base Sepolia | The callback proxy delivers `protect()`, the guard sells the escrowed position and pays the owner | [`{{TX_CALLBACK}}`]({{URL_CALLBACK}}) |
+| 1 | Base Sepolia | A trader sells 1.5 mWETH into ALPHA, moving that venue's quote from 2,500 to 2,323 USDC/WETH while BETA still says 2,500 | [`0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8`](https://sepolia.basescan.org/tx/0xdec6508a432c0d03caf59cdaf2b6809c64513e5ae267d4266d5af041b0c0abe8) |
+| 2 | Reactive Lasna | `react()` mirrors the new reserves, prices both venues, sees rule `#0` breached, computes `minOut`, requests the callback | [`0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f`](https://lasna.reactscan.net/tx/0x03161791f5656e34d1e7783041e17f279db84a8b639cb8601c8b9373e77d813f) |
+| 3 | Base Sepolia | The callback proxy delivers `protect()`, the guard sells the escrowed position and pays the owner | [`0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477`](https://sepolia.basescan.org/tx/0x78c305d0b29a2883379f77858496170c6bfcb9eb2954f929486fcff0475d2477) |
 
-**Measured latency** (block timestamps, not estimates):
+**Measured latency** (block timestamps of the three transactions above, not estimates):
 
 | Segment | Latency |
 | --- | --- |
-| origin event → reactive transaction | **{{LAT_1}}** |
-| reactive transaction → callback transaction | **{{LAT_2}}** |
-| origin event → position protected (end to end) | **{{LAT_3}}** |
+| origin event → reactive transaction | **same second** (≤1 s, Lasna blocks are 1 s) |
+| reactive transaction → callback transaction | **2 s** |
+| origin event → position protected (end to end) | **≈2 s** — origin block 65,078,622 → callback block 65,078,631, nine Base blocks at 200 ms ≈ 1.8 s |
 
-Recorded on {{DATE}}. Raw record: [`evidence.json`](evidence.json); regenerate with
+Recorded on 2026-11-29 15:33 HKT. Raw record: [`evidence.json`](evidence.json); regenerate with
 `python3 ops/latency.py`.
 
 > Why this needs Omni: the same loop on the previous Reactive (≈7s blocks) added a fixed ~7s to
@@ -242,6 +242,15 @@ which is the wrong trade for a demo.
   nothing.
 * **Testnet only.** Both tokens are mintable play money; the venue fee and the pool depth are
   chosen for a readable demo, not for realism.
+* **Paying for execution is stateful, and getting it wrong is silent.** The system contract charges
+  the reactive contract per notification; a contract that runs out of reserves accrues *debt*, and
+  **any outstanding debt stops `react()` being called at all** — the contract goes quiet rather than
+  failing loudly. On Lasna the base fee is a flat 100 gwei, so a deploy costs ~0.32 lREACT and each
+  `react()` ~0.01–0.03 lREACT. Fund it with `depositTo(address)` on the system contract
+  (`0x8888…8888`), which clears debt before it credits reserves; a plain transfer to the contract
+  only raises its balance, and a balance alone does not clear debt. We hit this exact trap during the
+  recorded run (the rule event was dropped while the contract was in debt) and documented the fix in
+  `docs/SUBMISSION.md`; `ops/deploy.py` now checks the contract's balance before every stage.
 
 ## 9. Test report
 
@@ -262,5 +271,6 @@ Coverage highlights:
 ## 10. What is not done yet
 
 Registration and submission on DoraHacks are intentionally **not** done: they require the entrant's
-own account and consent. Everything a submission needs — public repo, deployed addresses, the three
-hashes, the video — is in this folder.
+own account and consent. Everything else a submission needs — a public repository (MIT, open source),
+seven deployed addresses, the three transaction hashes, the latency record, the control run and the
+video — is in this folder and reproducible with `make deploy seed arm control trigger latency video`.
