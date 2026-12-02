@@ -108,6 +108,9 @@ the stop stays armed, and its owner cancels it afterwards. `ops/run_record.py` r
 the node and checks the event each row rests on before this table is printed.
 <!-- run:outcomes:end -->
 
+A chronological index of every deployment this repository has made — and how each interval was measured — is in
+[`docs/RECORD.md`](docs/RECORD.md).
+
 The history behind that table is the guard's own event log on Base Sepolia
 ([`PositionGuard` events](https://base-sepolia.blockscout.com/address/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4?tab=logs))
 and the reactive contract's log on Lasna
