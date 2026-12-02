@@ -491,7 +491,7 @@ function renderRecord() {
   document.getElementById("statPaid").textContent = paid.length;
   document.getElementById("statOut").innerHTML = fmt6(total) + '<span class="unit">mUSDC</span>';
   document.getElementById("statRefused").textContent = refusedList.length;
-  document.getElementById("statLatency").textContent = paid.map(r => (r.latencyMs / 1000).toFixed(2) + " s").join(" · ");
+  document.getElementById("statLatency").textContent = paid.map(r => (r.latencyMs / 1000).toFixed(2)).join(" / ") + " s";
   document.getElementById("statRules").innerHTML = `${paid.length + 1}<span class="unit">rules · ${paid.length + refusedList.length} crossings</span>`;
   document.getElementById("statVerified").innerHTML = RUNS.problems && RUNS.problems.length
     ? '<span class="bad">one hash did not verify</span>'
