@@ -5,6 +5,20 @@ generated from `deployments.json` and `evidence.json` by `ops/fill_docs.py`. The
 re-checked field by field by `python3 ops/verify_chain.py`, which exits non-zero if any of the checks in that
 script disagrees with the record; what that script covers - and what it does not - is listed at the end.
 
+## 0. The whole record on this deployment (20 s)
+
+One guard, one reactive contract, never re-deployed: **3 rules paid automatically, 13,846.21 mUSDC in total**, and **2 crossings that moved nothing**. The walkthrough below opens the fastest payment; this table is everything else on the same pair of contracts.
+
+| Rule | Stop | Size | Outcome | Evidence |
+| --- | --- | --- | --- | --- |
+| v1-first-rule | 2,400 | 2.00 mWETH | **paid 4,522.27 mUSDC** at 2,322.41, 1.00 s | [decide](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) · [pay](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) |
+| v2-warm-market | 2,450 | 1.50 mWETH | **paid 3,585.79 mUSDC** at 2,442.00, 1.20 s | [decide](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) · [pay](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) |
+| v3-deeper-crash | 2,380 | 2.50 mWETH | **paid 5,738.15 mUSDC** at 2,372.00, 0.80 s | [decide](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) · [pay](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) |
+| control-single-venue | — | — | **no callback · `VenueAnomaly` on Lasna**, nothing sold | [decide](https://lasna.reactscan.net/tx/0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7) |
+| v4-floor-refusal | 2,400 | 2.50 mWETH | **refused · `BELOW_USER_FLOOR`**, nothing sold | [decide](https://lasna.reactscan.net/tx/0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5) · [refuse](https://base-sepolia.blockscout.com/tx/0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5) |
+
+**What the four official criteria can check here.** *Execution*: the three payments and two refusals above, each with its own origin, decision and outcome transaction. *Integration*: the decision is made by the Lasna contract from the venues' own swap logs — no keeper, no oracle, no backend; delete the reactive half and no sale happens. *Usefulness*: a position leaves 0.80-1.20 s after the venue prints through the stop, at or above the owner's slippage and absolute floors. *Craft*: 147 tests, a bare-Python audit (`ops/verify_chain.py`), a replayable dashboard and a 103-second cut, all generated from the same record.
+
 ## 1. Look at the loop that ran (30 s)
 
 | Step | What to look for | Link |

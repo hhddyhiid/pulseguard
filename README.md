@@ -43,6 +43,15 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 
 > In a hurry? [`docs/JUDGE_GUIDE.md`](docs/JUDGE_GUIDE.md) walks the three transactions in two minutes.
 
+## Where each criterion is evidenced
+
+| Criterion | What is on this deployment, and where to check it |
+| --- | --- |
+| **Execution** | **3 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 = **13,846.21 mUSDC**) and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The hosted dashboard replays each one step by step; the 103-second cut walks the fastest. |
+| **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
+| **Usefulness** | A position leaves **0.80–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a single venue pushed away from the market produces **no callback at all**. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
+| **Craft** | **147 tests** (`forge test`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
+
 ```
 Base Sepolia (200 ms blocks)         Reactive Lasna (1 s, instant finality)   Base Sepolia
 ────────────────────────────         ─────────────────────────────────────   ─────────────────
@@ -330,6 +339,15 @@ nothing else in the repository does.
   user's absolute floor. The floor is the backstop: a fill under it is refused even if every venue agrees. A
   production version would add a time-weighted reference and more venues, and the deviation band would be
   calibrated rather than chosen.
+* **The guard re-checks the execution venue, not the second one.** Lasna requires a corroborating quote
+  inside 10% before it requests anything, and Base re-reads the venue it is about to sell into plus the
+  owner's floors; if the second venue diverged inside the sub-second delivery window, Base would not see it.
+  Closing that gap needs the second quote to travel in the callback and be checked on Base, which is not in
+  this deployment.
+* **An exhausted rule ends on the next corroborated crossing, not on a timer.** If the market recovers and
+  stays away from the stop, or the corroborating venue goes quiet, a rule that has spent its five attempts
+  stays `Armed` with its escrow until a qualifying log arrives or its owner calls `cancelRule()`. The mirror
+  charges no rent and does not expire rules by age.
 * **A single venue that has genuinely crashed while the other has not** is indistinguishable from a
   manipulation, and PulseGuard's answer is to refuse to act - and a venue that stops publishing is an absent
   vote, so it cannot carry a sale either. That is a deliberate trade, and it means a real, single-venue crash
@@ -376,7 +394,7 @@ docs/                                architecture, judge guide, submission text,
 ```
 
 A read-only dashboard that queries both chains over public RPC is served at
-https://check.amerb.com/pulseguard/dashboard/ and the 90-second demo at
-https://check.amerb.com/pulseguard/pulseguard-demo-v5.mp4.
+https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing) and the 103-second demo, built from
+the same record, at https://check.amerb.com/pulseguard/pulseguard-demo-v6.mp4.
 
 MIT licensed. No server, no key, no off-chain component runs anywhere.
