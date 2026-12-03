@@ -1,6 +1,7 @@
 # PulseGuard — a cross-chain stop-loss that will not act on a single venue's price
 
 [![tests](https://img.shields.io/badge/tests-159%20passing%20%C2%B7%2025%2F25%20mutants-2bd4a4)](#3-deployed-addresses)
+[![CI](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml/badge.svg)](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml)
 [![Sourcify](https://img.shields.io/badge/Sourcify-5%2F5%20deployed%20contracts-2bd4a4)](#3-deployed-addresses)
 [![record](https://img.shields.io/badge/record-3%20payments%20%C2%B7%202%20refusals-6ee7ff)](https://check.amerb.com/pulseguard/dashboard/)
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
