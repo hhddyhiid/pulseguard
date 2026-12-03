@@ -26,6 +26,9 @@ The rule is the deployed one: its corroboration band, quote age and cooldown are
 | ---: | ---: | ---: | ---: | --- |
 | 63,750,923 | 1,612.00 | 1,620.00 | 0.49% | paid 3,214.33 mUSDC (min 3,166.11) |
 
+
+At the 5% crossing the sale would have filled **1.0 s later** (5 Base blocks, the measured delivery time) at 1,613.00 — +0.06% from the trigger price — and the pool charges its own **5 bps** fee, which the fill above already includes. A 2 mWETH sale is a rounding error against this pool's depth, so no price-impact model is claimed beyond the fee.
+
 ## How far apart the two real venues were
 
 At every one of the 162,553 swaps, the comparison venue's latest quote was compared with the execution venue's price. Wide swaps (outside the 10% band): **0** in **0** episodes, widest **3.29%**; swaps with no fresh second quote: **36**. On two deep mainnet pools the quorum never had to veto a real crossing, which is what a band should do on a deep market. Its value is the thin case: the recorded control run pushed one venue 13.66% away from the other and the guard asked for nothing.

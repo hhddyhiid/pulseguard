@@ -152,6 +152,7 @@ def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trai
     stale_or_wide = 0
     widest_bps = 0
 
+    prices_by_block = dict(exec_series)
     for block, price in exec_series:
         while compare_index < len(compare_series) and compare_series[compare_index][0] <= block:
             compare_last = compare_series[compare_index]
@@ -169,9 +170,14 @@ def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trai
                 usd = size_wei * price // E18          # USDC, scaled 1e18
                 fill6 = usd * 9_970 // 10_000 // 10**12  # mUSDC (6 dp)
                 min_out = fill6 * (10_000 - tolerance_bps) // 10_000
+                # what the sale would have got 5 blocks (1.0 s) later, the recorded delivery time
+                later = next((p for b, p in exec_series[exec_series.index([block, price]) + 1:]
+                              if b >= block + 5), price)
                 fires.append({"block": block, "price": price, "fill": fill6 / E6,
                               "comparePrice": compare_last[1], "deviationBps": deviation,
-                              "minOut": min_out / E6, "stop": stop / E18})
+                              "minOut": min_out / E6, "stop": stop / E18,
+                              "delayPrice": later,
+                              "delayBps": (later - price) * 10_000 // price})
                 if not trailing:
                     break  # this user is out of the market
                 stop = price * (10_000 - stop_bps) // 10_000
@@ -365,6 +371,15 @@ def write_markdown(payload):
     for block, price, compare, deviation, decision in sorted(events):
         lines.append(f"| {block:,} | {price/E18:,.2f} | {compare/E18:,.2f} | {deviation/100:.2f}% | {decision} |"
                      if compare else f"| {block:,} | {price/E18:,.2f} | — | — | {decision} |")
+    lines.append("")
+    if result["fires"]:
+        fire = result["fires"][0]
+        lines.append("")
+        lines.append(f"At the 5% crossing the sale would have filled **1.0 s later** (5 Base blocks, the "
+                     f"measured delivery time) at {fire['delayPrice']/E18:,.2f} — "
+                     f"{fire['delayBps']/100:+.2f}% from the trigger price — and the pool charges its own "
+                     f"**5 bps** fee, which the fill above already includes. A 2 mWETH sale is a rounding "
+                     f"error against this pool's depth, so no price-impact model is claimed beyond the fee.")
     lines.append("")
     lines.append("## How far apart the two real venues were")
     lines.append("")

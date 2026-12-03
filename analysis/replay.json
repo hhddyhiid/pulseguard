@@ -41,7 +41,9 @@
           "comparePrice": 1668000000000000000000,
           "deviationBps": 24,
           "minOut": 3268.24576,
-          "stop": 1664.04
+          "stop": 1664.04,
+          "delayPrice": 1664000000000000000000,
+          "delayBps": 0
         }
       ],
       "refusals": [],
@@ -69,7 +71,9 @@
           "comparePrice": 1651000000000000000000,
           "deviationBps": 30,
           "minOut": 3232.89214,
-          "stop": 1647.06
+          "stop": 1647.06,
+          "delayPrice": 1646000000000000000000,
+          "delayBps": 0
         }
       ],
       "refusals": [],
@@ -97,7 +101,9 @@
           "comparePrice": 1620000000000000000000,
           "deviationBps": 49,
           "minOut": 3166.11308,
-          "stop": 1613.1
+          "stop": 1613.1,
+          "delayPrice": 1613000000000000000000,
+          "delayBps": 6
         }
       ],
       "refusals": [],
@@ -125,7 +131,9 @@
           "comparePrice": 1533000000000000000000,
           "deviationBps": 39,
           "minOut": 2999.16543,
-          "stop": 1528.2
+          "stop": 1528.2,
+          "delayPrice": 1530000000000000000000,
+          "delayBps": 19
         }
       ],
       "refusals": [],
@@ -145,5 +153,5 @@
     "staleSwaps": 36,
     "swaps": 162553
   },
-  "generatedAt": 1796309683
+  "generatedAt": 1796317758
 }
