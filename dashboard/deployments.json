@@ -71,6 +71,11 @@
       "amountUsdc": 8938985806,
       "step": "alpha rebalance",
       "tx": "0x490979cfc6478b8d6d0b5a524c41221ebc874eaeb10c78c563c34b83a2bf8fc3"
+    },
+    {
+      "amountUsdc": 5258929482,
+      "step": "alpha rebalance",
+      "tx": "0xf978146134d0d5dacb72677ca6db1b2fef4625d5722a1a950c87aa3da1e43940"
     }
   ],
   "triggers": [

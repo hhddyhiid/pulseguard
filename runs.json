@@ -117,6 +117,42 @@
       "minOutAbsolute": 5234071062,
       "armTx": "0x4e3cb21dbae91aa1258c65247523f8e194f248a5fcbabbe10327f185f436a9a9",
       "armExplorer": "https://base-sepolia.blockscout.com/tx/0x4e3cb21dbae91aa1258c65247523f8e194f248a5fcbabbe10327f185f436a9a9"
+    },
+    {
+      "id": "rule-1-0xcdcdf6",
+      "kind": "protected",
+      "user": "0xcdcdf66c1ee6a6575815317c8c7e4754e31600e3",
+      "amountWeth": 1200000000000000000,
+      "filledUsdc": 2894297275,
+      "requestedMinOut": 2865354302,
+      "effectiveMinOut": 2865354302,
+      "triggerPrice": 2454999999995854549426,
+      "latencyMs": 1000,
+      "blocks": 5,
+      "originTx": "0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a",
+      "reactiveTx": "0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85",
+      "callbackTx": "0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2",
+      "originBlock": 66936438,
+      "reactiveBlock": 9861606,
+      "callbackBlock": 66936443,
+      "originExplorer": "https://base-sepolia.blockscout.com/tx/0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a",
+      "reactiveExplorer": "https://lasna.reactscan.net/tx/0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85",
+      "callbackExplorer": "https://base-sepolia.blockscout.com/tx/0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2",
+      "verified": {
+        "originStatus": true,
+        "originFromVenue": true,
+        "lasnaStatus": true,
+        "lasnaEmbedsOrigin": true,
+        "lasnaRequested": true,
+        "callbackStatus": true,
+        "callbackProtected": true
+      },
+      "label": "v5-fresh-operator",
+      "stopSet": 2470000000000000000000,
+      "slippageBps": 180,
+      "minOutAbsolute": 2732728796,
+      "armTx": "0x1003eaf19c24ff11d6f50fc04127516e4e192a8ed81d61be794a4fd5dbbd7972",
+      "armExplorer": "https://base-sepolia.blockscout.com/tx/0x1003eaf19c24ff11d6f50fc04127516e4e192a8ed81d61be794a4fd5dbbd7972"
     }
   ],
   "refusals": [
@@ -171,6 +207,17 @@
         "cancelStatus": true,
         "cancelLog": true
       }
+    }
+  ],
+  "armed": [
+    {
+      "id": "v6-endurance",
+      "user": "0xCDCDf66c1Ee6a6575815317c8C7E4754e31600E3",
+      "stopSet": 1900000000000000000000,
+      "amountWeth": 1000000000000000000,
+      "slippageBps": 200,
+      "armTx": "0x6de5e37efcc65e527c25f768d822a544a64e3250ecc7fc45d84139264cc5f46d",
+      "armedAt": 1796309287
     }
   ],
   "problems": []

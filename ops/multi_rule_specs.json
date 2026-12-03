@@ -55,5 +55,39 @@
     "stopWei": 2400000000000000000000,
     "targetPrice": 2390,
     "user": "0x8aB76f2D090b381C44b32CF9d43104c5Fc6A4AA1"
+  },
+  "v5-fresh-operator": {
+    "amountWei": 1200000000000000000,
+    "amountWeth": 1.2,
+    "armTx": "0x1003eaf19c24ff11d6f50fc04127516e4e192a8ed81d61be794a4fd5dbbd7972",
+    "armedAt": 1796309103,
+    "floorPct": 92,
+    "minOutAbsolute": 2732728796,
+    "note": "fifth rule: armed by a wallet created for this run, with no relation to the deployer and no prior transactions; a different stop, size and tolerance again",
+    "originTx": "0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a",
+    "paymentTx": "0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2",
+    "reactiveTx": "0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85",
+    "refreshTx": "0x6f3889e1a9a9566c3a7e93cf853b47223ac480032b770d37ae8f76c86dc01638",
+    "sellWei": 1050204278365920342,
+    "slippageBps": 180,
+    "status": "protected",
+    "stop": 2470,
+    "stopWei": 2470000000000000000000,
+    "targetPrice": 2455,
+    "user": "0xCDCDf66c1Ee6a6575815317c8C7E4754e31600E3"
+  },
+  "v6-endurance": {
+    "amountWei": 1000000000000000000,
+    "amountWeth": 1.0,
+    "armTx": "0x6de5e37efcc65e527c25f768d822a544a64e3250ecc7fc45d84139264cc5f46d",
+    "armedAt": 1796309287,
+    "floorPct": 90,
+    "minOutAbsolute": 2113250270,
+    "note": "the same operator re-arms after being paid, this time with a stop far below the market: the rule is meant to stay armed across the submission deadline, so 'set it and forget it' is shown as a state, not a promise",
+    "slippageBps": 200,
+    "status": "armed",
+    "stop": 1900,
+    "stopWei": 1900000000000000000000,
+    "user": "0xCDCDf66c1Ee6a6575815317c8C7E4754e31600E3"
   }
 }

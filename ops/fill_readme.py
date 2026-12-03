@@ -52,16 +52,21 @@ def multi_rule_blocks(dep, runs):
     rules = [r for r in runs["rules"] if r.get("kind") == "protected"]
     refusals = runs.get("refusals") or []
     paid_total = sum(r["filledUsdc"] for r in rules)
+    armed = runs.get("armed") or []
+    accounts = {r["user"].lower() for r in rules} | {(r.get("user") or "").lower() for r in refusals}
+    accounts |= {a["user"].lower() for a in armed}
+    accounts.discard("")
+    total_rules = len(rules) + len([r for r in refusals if r.get("stop")]) + len(armed)
     stops = " / ".join(fmt(r["stopSet"] / 1e18, 0) for r in rules)
     tolerances = " / ".join(str(r["slippageBps"]) for r in rules)
     latencies = " / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in rules)
 
-    status = f"""## Status — the recorded runs on this deployment ({len(rules) + 1} rules, {len(rules) + len(refusals)} crossings)
+    status = f"""## Status — the recorded runs on this deployment ({total_rules} rules, {len(rules) + len(refusals)} crossings)
 
 | | |
 | --- | --- |
 | Deployment | `{dep.get('reactive')}` (Reactive Lasna) ⇄ `{dep.get('guard')}` (Base Sepolia); every address is in §3 |
-| Rules armed on it | **{len(rules) + 1} rules across {len(rules) + 1} accounts** — stops {stops} mUSDC/WETH, tolerances {tolerances} bps. The guard keeps one live rule per account, so this is four accounts, not one rule armed four times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
+| Rules armed on it | **{total_rules} rules across {len(accounts)} accounts** — stops {stops} mUSDC/WETH, tolerances {tolerances} bps, plus one rule armed right now at {fmt(armed[0]['stopSet'] / 1e18, 0) if armed else '—'} by the same operator after being paid. The guard keeps one live rule per account, so this is {len(accounts)} separate accounts, not one rule armed {len(rules)} times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
 | Automatic payments | **{len(rules)}** — {" · ".join(fmt(r['filledUsdc'] / 1e6) + ' mUSDC' for r in rules)}, **{fmt(paid_total / 1e6)} mUSDC in total**, each paid to its own owner |
 | End-to-end latency | **{latencies}** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
 | Refusals | **{len(refusals)}** — {" · ".join(r['id'] for r in refusals)}; nothing was sold in either, and both are on chain |
@@ -90,10 +95,10 @@ def multi_rule_blocks(dep, runs):
 
     outcomes = f"""### Every outcome on this deployment
 
-Judge-facing history, because a headline number is only worth what its deployment's record is worth. Four
-accounts armed four different rules against one guard and one reactive contract; three crossings were paid
-automatically and two were refused on chain without selling anything. Nothing here is a re-deployment dressed
-up as a repeat.
+Judge-facing history, because a headline number is only worth what its deployment's record is worth. {len(accounts)}
+accounts armed {total_rules} different rules against one guard and one reactive contract; {len(rules)} crossings were
+paid automatically and {len(refusals)} were refused on chain without selling anything, and one further rule is still
+armed. Nothing here is a re-deployment dressed up as a repeat.
 
 | Rule | Account | Stop | Size (mWETH) | Tolerance | Crossing | Origin · Base Sepolia | Decision · Lasna | Payment · Base Sepolia |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -192,7 +192,7 @@
     <div class="card tight">
       <div class="label">Paid out</div>
       <div class="value" id="statOut">—<span class="unit">mUSDC</span></div>
-      <div class="note">to three owners</div>
+      <div class="note">to four owners</div>
     </div>
     <div class="card tight">
       <div class="label">Refused on chain</div>
@@ -202,7 +202,7 @@
     <div class="card tight">
       <div class="label">Trade → payment</div>
       <div class="value small" id="statLatency" style="font-size:17px;letter-spacing:-.3px">—</div>
-      <div class="note">3 of 3 crossings measured</div>
+      <div class="note">every payment measured</div>
     </div>
     <div class="card tight">
       <div class="label">Rules · crossings</div>
@@ -265,7 +265,7 @@
       <div class="label">Protection requests issued</div>
       <div class="value"><span id="fires">—</span></div>
       <div class="note" id="lastFire">last —</div>
-      <div class="note">live <span class="mono">fires()</span>; the record's 4 requests = 3 paid + 1 refused by the guard</div>
+      <div class="note">live <span class="mono">fires()</span>; the record's 5 requests = 4 paid + 1 refused by the guard, and 1 crossing blocked before any callback</div>
     </div>
     <div class="card tight">
       <div class="label">Last floor computed on Lasna</div>
@@ -275,8 +275,29 @@
     <div class="card tight">
       <div class="label">Last recorded latency</div>
       <div class="value"><span id="latency">—</span><span class="unit">s</span></div>
-      <div class="note">origin block → callback block, n=3</div>
+      <div class="note">origin block → callback block, n=4</div>
       <div class="bar"><i id="latencyBar" style="width:0%"></i></div>
+    </div>
+  </div>
+
+  <!-- ===================== armed now ===================== -->
+  <h2 id="armed"><span class="n">00</span>Armed right now: a rule meant to outlive the demo</h2>
+  <p class="lede">A rule is not a script that ran once. The operator that was paid above re-armed with a stop far below the market, and this card reads the guard on Base Sepolia every ten seconds: “still armed” is a fact at the moment you read it, not a line in a README.</p>
+  <div class="grid g3">
+    <div class="card">
+      <div class="label">Owner · stop · size</div>
+      <div class="value small" id="armedHead">—</div>
+      <div class="note" id="armedTx">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Armed for</div>
+      <div class="value" id="armedAge">—</div>
+      <div class="note" id="armedSince">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Venue now vs the stop</div>
+      <div class="value small" id="armedDistance">—</div>
+      <div class="note" id="armedNote">—</div>
     </div>
   </div>
 
@@ -397,8 +418,47 @@
     </div>
   </div>
 
+  <!-- ===================== real prices ===================== -->
+  <h2 id="market"><span class="n">05</span>Real prices, replayed</h2>
+  <p class="lede">This deployment runs on test nets, so its prices are test prices. The next question — would the rule survive a real market? — is answered with data nobody made up: the same rule over <b>7 days of real Base mainnet WETH/USDC swaps</b> from two independent pools (162,553 and 44,725 swaps), priced from each pool's own <span class="mono">sqrtPriceX96</span>. Reproduce it with <span class="mono">python3 ops/replay_market.py</span>.</p>
+  <div class="card" style="margin-top:10px">
+    <table>
+      <thead><tr><th>Stop below the window's open</th><th>Exit</th><th>Lowest after the exit</th><th>Market over the window</th><th>Stop vs holding</th></tr></thead>
+      <tbody>
+        <tr><td>2.0%</td><td class="mono">1,664.00</td><td class="mono">−14.97%</td><td class="mono">1,415 – 1,751</td><td class="mono">+5.95 pts</td></tr>
+        <tr><td>3.0%</td><td class="mono">1,646.00</td><td class="mono">−14.04%</td><td class="mono">1,415 – 1,751</td><td class="mono">+4.89 pts</td></tr>
+        <tr><td>5.0%</td><td class="mono">1,612.00</td><td class="mono">−12.23%</td><td class="mono">1,415 – 1,751</td><td class="mono">+2.89 pts</td></tr>
+        <tr><td>10.0%</td><td class="mono">1,527.00</td><td class="mono">−7.34%</td><td class="mono">1,415 – 1,751</td><td class="mono">−2.12 pts</td></tr>
+      </tbody>
+    </table>
+    <div class="note">Window: 2026-11-26 14:53 UTC → 2026-12-03 14:53 UTC. Wide quotes between the two venues: <b>0</b> swaps outside the 10% band in 162,553 checks (widest 3.29%, 36 with no fresh quote) — on two deep pools the band costs nothing; its value is the thin-pool case the control run records. A fixed stop is one decision per rule, which is what the contract does; <span class="mono">docs/REPLAY.md</span> has every decision and the method.</div>
+  </div>
+
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card">
+      <div class="label">What one protection costs (from the receipts)</div>
+      <table style="margin-top:10px">
+        <tr><th>Arming a rule</th><td class="mono">197,929 gas</td></tr>
+        <tr><th>The protection callback</th><td class="mono">207,733 gas</td></tr>
+        <tr><th>The Lasna decision</th><td class="mono">250,492 gas · 0.025 lREACT</td></tr>
+        <tr><th>On a 2 mWETH position</th><td class="mono">0.31% at 30 gwei · 0.0000013 ETH at Base Sepolia's 0.006 gwei</td></tr>
+        <tr><th>Keeper · oracle · server</th><td class="mono">none</td></tr>
+      </table>
+      <div class="note">Gas from each transaction's own receipt; <span class="mono">docs/COST.md</span> and <span class="mono">ops/cost.py</span>.</div>
+    </div>
+    <div class="card">
+      <div class="label">Why a fourth account matters</div>
+      <div class="note" style="margin-top:10px;font-size:13px">
+        The four payments above come from four separate owners, and the last one was armed by a wallet created for
+        this run with no relation to the deployer: funding, arming and the sale are all permissionless calls on the
+        same guard. The rule armed now (00) is the same operator re-arming after being paid. Nothing in the design
+        gives the deployer a privileged path to a user's position.
+      </div>
+    </div>
+  </div>
+
   <!-- ===================== verify ===================== -->
-  <h2 id="verify"><span class="n">05</span>Two commands, no wallet, no key</h2>
+  <h2 id="verify"><span class="n">06</span>Two commands, no wallet, no key</h2>
   <div class="cols2">
     <div class="card">
       <div class="label">Re-derive this record from the public chains</div>
@@ -529,7 +589,7 @@ function renderRecord() {
   document.getElementById("statOut").innerHTML = fmt6(total) + '<span class="unit">mUSDC</span>';
   document.getElementById("statRefused").textContent = refusedList.length;
   document.getElementById("statLatency").textContent = paid.map(r => (r.latencyMs / 1000).toFixed(2)).join(" / ") + " s";
-  document.getElementById("statRules").innerHTML = `${paid.length + 1}<span class="unit">rules · ${paid.length + refusedList.length} crossings</span>`;
+  document.getElementById("statRules").innerHTML = `${paid.length + 2}<span class="unit">rules · ${paid.length + refusedList.length} crossings</span>`;
   document.getElementById("statVerified").innerHTML = RUNS.problems && RUNS.problems.length
     ? '<span class="bad">one hash did not verify</span>'
     : '<span class="good">all hashes re-read from the node</span>';
@@ -864,10 +924,38 @@ async function refresh() {
       (isPaused ? "PAUSED" : "LIVE · every card below the record is a live read");
 
     await loadEvidence();
+    renderArmed(aPrice);
     document.getElementById("tick").textContent = "· updated " + new Date().toLocaleTimeString();
   } catch (error) {
     document.getElementById("status").className = "pill";
     document.getElementById("status").textContent = "RPC error: " + error.message;
+  }
+}
+
+async function renderArmed(aPrice) {
+  const owner = "0xCDCDf66c1Ee6a6575815317c8C7E4754e31600E3";
+  const armTx = "0x6de5e37efcc65e527c25f768d822a544a64e3250ecc7fc45d84139264cc5f46d";
+  try {
+    const raw = await call("base", D.guard, SELECTORS.ruleOf + pad(owner.slice(2)));
+    const w = words(raw);
+    const amount = toBig(w[0]), stop = toBig(w[1]), tol = Number(toBig(w[3]));
+    const attempts = Number(toBig(w[5])), active = toBig(w[6]) === 1n, executed = toBig(w[7]) === 1n;
+    const updated = Number(toBig(w[8]));
+    document.getElementById("armedHead").textContent =
+      `${short(owner)} · stop ${fmt18(stop, 0)} · ${fmt18(amount)} mWETH · ${tol} bps`;
+    document.getElementById("armedTx").innerHTML =
+      `arm tx <a href="https://base-sepolia.blockscout.com/tx/${armTx}" target="_blank" rel="noopener">${short(armTx)}</a>`;
+    const ageH = updated ? (Date.now() / 1000 - updated) / 3600 : 0;
+    document.getElementById("armedAge").textContent = updated ? (ageH >= 48 ? `${(ageH / 24).toFixed(1)} days` : `${ageH.toFixed(1)} h`) : "—";
+    document.getElementById("armedSince").textContent = updated ? "since " + new Date(updated * 1000).toLocaleString() : "—";
+    const distance = stop && aPrice ? (Number(aPrice) - Number(stop)) / Number(aPrice) * 100 : 0;
+    document.getElementById("armedDistance").textContent =
+      `${fmt18(aPrice)} vs ${fmt18(stop, 0)} — ${distance.toFixed(2)}% above the stop`;
+    document.getElementById("armedNote").textContent = active
+      ? `state ARMED · ${attempts} refused attempt${attempts === 1 ? "" : "s"} used of 5 · the mirror tracks it on Lasna`
+      : executed ? "this rule has been executed" : "no live rule for this owner";
+  } catch (error) {
+    document.getElementById("armedHead").textContent = "could not read the guard: " + error.message;
   }
 }
 

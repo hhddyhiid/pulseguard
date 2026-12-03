@@ -171,6 +171,8 @@ def main():
         })
 
     for label, spec in specs.items():
+        if spec.get("status") == "armed":
+            continue  # a rule that is still armed has no payment to label
         for run in runs:
             if run["user"].lower() == spec.get("user", "").lower():
                 run["label"] = label
@@ -294,6 +296,18 @@ def main():
         },
         "rules": runs,
         "refusals": refusals,
+        "armed": [
+            {
+                "id": label,
+                "user": spec["user"],
+                "stopSet": spec["stopWei"],
+                "amountWeth": spec["amountWei"],
+                "slippageBps": spec["slippageBps"],
+                "armTx": spec["armTx"],
+                "armedAt": spec.get("armedAt"),
+            }
+            for label, spec in specs.items() if spec.get("status") == "armed" and spec.get("user")
+        ],
         "problems": problems,
     }
 

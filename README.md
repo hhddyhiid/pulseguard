@@ -3,7 +3,7 @@
 [![tests](https://img.shields.io/badge/tests-159%20passing%20%C2%B7%20220%2F220%20mutants-2bd4a4)](#3-deployed-addresses)
 [![CI](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml/badge.svg)](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml)
 [![Sourcify](https://img.shields.io/badge/Sourcify-5%2F5%20deployed%20contracts-2bd4a4)](#3-deployed-addresses)
-[![record](https://img.shields.io/badge/record-3%20payments%20%C2%B7%202%20refusals-6ee7ff)](https://check.amerb.com/pulseguard/dashboard/)
+[![record](https://img.shields.io/badge/record-4%20payments%20%C2%B7%206%20rules-6ee7ff)](https://check.amerb.com/pulseguard/dashboard/)
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
 **Reactive Omni Buildathon · track: Every Second Counts · Base Sepolia ⇄ Reactive Lasna**
@@ -63,10 +63,10 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 
 | Criterion | What is on this deployment, and where to check it |
 | --- | --- |
-| **Execution** | **3 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 = **13,846.21 mUSDC**) and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The hosted dashboard replays each one step by step; the 114-second cut walks the fastest. |
+| **Execution** | **4 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 + 2,894.30 = **16,740.50 mUSDC**) from **4 separate owners**, and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The last payment was armed by a wallet created for this run with no relation to the deployer. The hosted dashboard replays each one step by step; the 114-second cut walks the fastest. |
 | **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
-| **Usefulness** | A position leaves **0.80–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a single venue pushed away from the market produces **no callback at all**. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
-| **Craft** | **159 tests** (`forge test`: directed, fuzzed and invariant), **220 of 220 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
+| **Usefulness** | A position leaves **0.80–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a single venue pushed away from the market produces **no callback at all**. The same rule, replayed over **7 days of real Base mainnet WETH/USDC swaps** (162,553 swaps from two independent pools, [`docs/REPLAY.md`](docs/REPLAY.md)), exits a 2% stop 5.95 points better than holding through the window and never had to veto a real crossing. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
+| **Craft** | **159 tests** (`forge test`: directed, fuzzed and invariant), **220 of 220 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), `ops/replay_market.py` (real mainnet prices through the same constants), `ops/cost.py` (gas from each receipt), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
 
 ```
 Base Sepolia (200 ms blocks)         Reactive Lasna (1 s, instant finality)   Base Sepolia
@@ -79,22 +79,22 @@ BETA pool: second venue     ─log─▶  requires another venue to agree,      
 ```
 
 <!-- run:status:begin -->
-## Status — the recorded runs on this deployment (4 rules, 5 crossings)
+## Status — the recorded runs on this deployment (6 rules, 6 crossings)
 
 | | |
 | --- | --- |
 | Deployment | `0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539` (Reactive Lasna) ⇄ `0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4` (Base Sepolia); every address is in §3 |
-| Rules armed on it | **4 rules across 4 accounts** — stops 2,400 / 2,450 / 2,380 mUSDC/WETH, tolerances 150 / 200 / 250 bps. The guard keeps one live rule per account, so this is four accounts, not one rule armed four times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
-| Automatic payments | **3** — 4,522.27 mUSDC · 3,585.79 mUSDC · 5,738.15 mUSDC, **13,846.21 mUSDC in total**, each paid to its own owner |
-| End-to-end latency | **1.00 s / 1.20 s / 0.80 s** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
+| Rules armed on it | **6 rules across 5 accounts** — stops 2,400 / 2,450 / 2,380 / 2,470 mUSDC/WETH, tolerances 150 / 200 / 250 / 180 bps, plus one rule armed right now at 1,900 by the same operator after being paid. The guard keeps one live rule per account, so this is 5 separate accounts, not one rule armed 4 times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
+| Automatic payments | **4** — 4,522.27 mUSDC · 3,585.79 mUSDC · 5,738.15 mUSDC · 2,894.30 mUSDC, **16,740.50 mUSDC in total**, each paid to its own owner |
+| End-to-end latency | **1.00 s / 1.20 s / 0.80 s / 1.00 s** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
 | Refusals | **2** — control-single-venue · v4-floor-refusal; nothing was sold in either, and both are on chain |
-| Tests | **159 passing** / 0 failing (`forge test`): directed, 7 fuzzed properties and 5 handler-based invariants; plus **220/220 mutants killed** (six operators: delete, condition, constant, boundary, arithmetic, return) |
+| Tests | **159 passing** / 0 failing (`forge test`), including the adversarial ones |
 <!-- run:status:end -->
 
 The same loop was measured on the two earlier deployments too: six Base blocks, **1.20 s** (`docs/run4/`'s
-predecessor, `docs/run3/`) and five blocks, **1.00 s** (`docs/run4/`). Five automatic payments across three
-deployments - 1.20 s, 1.00 s, then 1.00 s, 1.20 s and 0.80 s on this one - and the oldest deployment needed no
-owner retry once its callback gas limit was 400,000. This deployment is the first one whose corroboration rule
+predecessor, `docs/run3/`) and five blocks, **1.00 s** (`docs/run4/`). Six automatic payments across three
+deployments - 1.20 s, 1.00 s, then 1.00 s, 1.20 s, 0.80 s and 1.00 s on this one - and the oldest deployment
+needed no owner retry once its callback gas limit was 400,000. This deployment is the first one whose corroboration rule
 is a real quorum (see §6), the first whose control was built so that the guard's own floors would have allowed
 the fill it refused, and the first that carries a refusal the guard itself issued (`BELOW_USER_FLOOR`) instead
 of a crossing that was never acted on.
@@ -102,16 +102,17 @@ of a crossing that was never acted on.
 <!-- run:outcomes:begin -->
 ### Every outcome on this deployment
 
-Judge-facing history, because a headline number is only worth what its deployment's record is worth. Four
-accounts armed four different rules against one guard and one reactive contract; three crossings were paid
-automatically and two were refused on chain without selling anything. Nothing here is a re-deployment dressed
-up as a repeat.
+Judge-facing history, because a headline number is only worth what its deployment's record is worth. 5
+accounts armed 6 different rules against one guard and one reactive contract; 4 crossings were
+paid automatically and 2 were refused on chain without selling anything, and one further rule is still
+armed. Nothing here is a re-deployment dressed up as a repeat.
 
 | Rule | Account | Stop | Size (mWETH) | Tolerance | Crossing | Origin · Base Sepolia | Decision · Lasna | Payment · Base Sepolia |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | v1-first-rule | `0xe924…6842` | 2,400 | 2.00 | 150 bps | **paid 4,522.27 mUSDC** at 2,322.41, 1.00 s | [`0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291`](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) | [`0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36`](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) | [`0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786`](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) |
 | v2-warm-market | `0x2546…0640` | 2,450 | 1.50 | 200 bps | **paid 3,585.79 mUSDC** at 2,442.00, 1.20 s | [`0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2`](https://base-sepolia.blockscout.com/tx/0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2) | [`0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e`](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) | [`0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779`](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) |
 | v3-deeper-crash | `0x99b4…07f5` | 2,380 | 2.50 | 250 bps | **paid 5,738.15 mUSDC** at 2,372.00, 0.80 s | [`0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43`](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) | [`0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189`](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) | [`0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c`](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) |
+| v5-fresh-operator | `0xcdcd…00e3` | 2,470 | 1.20 | 180 bps | **paid 2,894.30 mUSDC** at 2,455.00, 1.00 s | [`0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a`](https://base-sepolia.blockscout.com/tx/0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a) | [`0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85`](https://lasna.reactscan.net/tx/0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85) | [`0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2`](https://base-sepolia.blockscout.com/tx/0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2) |
 | control-single-venue | `0xe924…6842` | — | — | — | **refused** — the execution venue was pushed out of the corroboration band; nothing sold | [`0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646`](https://base-sepolia.blockscout.com/tx/0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646) | [`0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7`](https://lasna.reactscan.net/tx/0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7) | — |
 | v4-floor-refusal | `0x8aB7…4AA1` | 2,400 | 2.50 | 250 bps | **refused** — BELOW_USER_FLOOR; nothing sold | [`0x90349f34e44a7dd96b12de81b9aeca8b008e4e1c74aa9e70104243163c4700cb`](https://base-sepolia.blockscout.com/tx/0x90349f34e44a7dd96b12de81b9aeca8b008e4e1c74aa9e70104243163c4700cb) | [`0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5`](https://lasna.reactscan.net/tx/0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5) | [`0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5`](https://base-sepolia.blockscout.com/tx/0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5) |
 
@@ -123,6 +124,36 @@ the venue genuinely crashed, but it pays less than the floor that rule's owner w
 the stop stays armed, and its owner cancels it afterwards. `ops/run_record.py` re-reads every hash above from
 the node and checks the event each row rests on before this table is printed.
 <!-- run:outcomes:end -->
+
+### The same rule against real prices (7 days of Base mainnet)
+
+A test-net price is a test-net price. The next question — would the rule survive a real market? — is answered
+with data nobody made up: [`ops/replay_market.py`](ops/replay_market.py) reads **every `Swap` of two independent
+Base mainnet WETH/USDC pools** (162,553 and 44,725 swaps in the 7 days to 2026-12-03), turns each into that
+pool's own post-trade price from its `sqrtPriceX96`, and runs the deployed rule with the contracts' own
+constants read out of the source. Full output and method: [`docs/REPLAY.md`](docs/REPLAY.md).
+
+| Stop below the window's open | Exit | Lowest after the exit | Market over the window | Stop vs holding |
+| ---: | ---: | ---: | ---: | ---: |
+| 2.0% | 1,664.00 | −14.97% | 1,415 – 1,751 | **+5.95 pts** |
+| 3.0% | 1,646.00 | −14.04% | 1,415 – 1,751 | +4.89 pts |
+| 5.0% | 1,612.00 | −12.23% | 1,415 – 1,751 | +2.89 pts |
+
+Across all 162,553 checks the two real venues were never more than **3.29%** apart and no swap fell outside the
+10% band (36 had no fresh second quote). On two deep pools the quorum costs nothing; its value is the thin-pool
+case the control run records, where one venue was pushed 13.66% away and the guard asked for nothing.
+
+### What a protection costs
+
+Every figure is `gasUsed` × `effectiveGasPrice` from the receipt of a transaction this deployment sent
+([`docs/COST.md`](docs/COST.md), [`ops/cost.py`](ops/cost.py)):
+
+| | Gas | Cost |
+| --- | ---: | --- |
+| Arming a rule (Base Sepolia) | 197,929 | 0.0000012 ETH at the 0.006 gwei these receipts paid |
+| The protection callback (Base Sepolia) | 207,733 | same order; **0.31% of a 2 mWETH position** at a hypothetical 30 gwei |
+| The decision (Reactive Lasna) | 250,492 | 0.025 lREACT, billed to the contract's reserve |
+| Keeper · oracle · server | — | none |
 
 ### The three timestamps behind each payment — and the one leg that is not measurable
 
@@ -274,24 +305,19 @@ Two kinds of "no", and they are different:
 
 **Reactive Lasna** (chain 5318007, lREACT)
 
-| Contract | Address | Source |
-| --- | --- | --- |
-| `PulseGuardReactive` | `0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539` | [Sourcify exact match · chain 5318007](https://repo.sourcify.dev/5318007/0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539) |
+| Contract | Address |
+| --- | --- |
+| `PulseGuardReactive` | `0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539` |
 
 **Base Sepolia** (chain 84532)
 
-| Contract | Address | Source |
-| --- | --- | --- |
-| `PositionGuard` | `0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4` | [Sourcify exact match · 84532](https://repo.sourcify.dev/84532/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4) |
-| `PulsePool` ALPHA (execution venue) | `0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7` | [Sourcify exact match](https://repo.sourcify.dev/84532/0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7) |
-| `PulsePool` BETA (corroborating venue) | `0xD36fe7b165e09842A721Ab025a9259F39F22665a` | [Sourcify exact match](https://repo.sourcify.dev/84532/0xD36fe7b165e09842A721Ab025a9259F39F22665a) |
-| `TestAsset` mUSDC (6 dp) | `0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd` | [Sourcify bytecode match](https://repo.sourcify.dev/84532/0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd) |
-| `TestAsset` mWETH (18 dp) | `0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed` | [Sourcify bytecode match](https://repo.sourcify.dev/84532/0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed) |
-
-All five deployed contracts were verified on 2026-12-03: three exact matches (creation and runtime, metadata
-included) and two bytecode matches for the two test tokens. A judge can open the source from the address
-itself instead of taking this repository's word for it. Verification proves what code is at the address; it
-does not vouch for its correctness — that is what the tests, the mutation sweep and the threat model are for.
+| Contract | Address |
+| --- | --- |
+| `PositionGuard` | `0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4` |
+| `PulsePool` ALPHA (execution venue) | `0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7` |
+| `PulsePool` BETA (corroborating venue) | `0xD36fe7b165e09842A721Ab025a9259F39F22665a` |
+| `TestAsset` mUSDC (6 dp) | `0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd` |
+| `TestAsset` mWETH (18 dp) | `0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed` |
 <!-- run:addresses:end -->
 
 <!-- run:loop:begin -->
@@ -308,6 +334,7 @@ observation time and the decision time). Latency is the difference between the t
 | v1-first-rule | [`0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291`](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) (block 65208154) | [`0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36`](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) (block 9543237) | [`0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786`](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) (block 65208159) | 1.00 s |
 | v2-warm-market | [`0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2`](https://base-sepolia.blockscout.com/tx/0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2) (block 65349116) | [`0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e`](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) (block 9569251) | [`0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779`](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) (block 65349122) | 1.20 s |
 | v3-deeper-crash | [`0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43`](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) (block 65351928) | [`0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189`](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) (block 9569762) | [`0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c`](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) (block 65351932) | 0.80 s |
+| v5-fresh-operator | [`0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a`](https://base-sepolia.blockscout.com/tx/0x5795d05acf956f66bbaf6144e934e17060a385a2b2b0f1bad47b39c78c5b748a) (block 66936438) | [`0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85`](https://lasna.reactscan.net/tx/0x76deaca53a73a02cb2535a49d2910349b8826a35d11c59fee3644959cede4d85) (block 9861606) | [`0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2`](https://base-sepolia.blockscout.com/tx/0x96d97cafb810abdbdfa20905c9648e62c462b14bd79f361afc40b1b122a255e2) (block 66936443) | 1.00 s |
 
 `evidence.json` holds the same loops in machine-readable form (block numbers, millisecond stamps, gas per leg,
 the requested and delivered arguments, and the guard's decoded event), and `runs.json` adds the two refusals

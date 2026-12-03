@@ -1,0 +1,149 @@
+{
+  "window": {
+    "fromBlock": 62572065,
+    "toBlock": 65596065,
+    "days": 7
+  },
+  "venues": {
+    "exec": {
+      "name": "Uniswap v3 WETH/USDC 0.05%",
+      "address": "0xd0b53D9277642d899DF5C87A3966A349A798F224"
+    },
+    "compare": {
+      "name": "Uniswap v3 WETH/USDC 0.30%",
+      "address": "0x6c561B446416E1A00e8e93E221854d6eA4171372"
+    }
+  },
+  "constants": {
+    "band_bps": 1000,
+    "quote_age_s": 3600,
+    "cooldown_s": 120,
+    "max_attempts": 5
+  },
+  "swaps": {
+    "exec": 162553,
+    "compare": 44725
+  },
+  "results": {
+    "200": {
+      "stopBps": 200,
+      "trailing": false,
+      "startPrice": 1698000000000000000000,
+      "lastPrice": 1563000000000000000000,
+      "stop": 1664040000000000000000,
+      "lowest": 1415000000000000000000,
+      "highest": 1751000000000000000000,
+      "fires": [
+        {
+          "block": 63002668,
+          "price": 1664000000000000000000,
+          "fill": 3318.016,
+          "comparePrice": 1668000000000000000000,
+          "deviationBps": 24,
+          "minOut": 3268.24576,
+          "stop": 1664.04
+        }
+      ],
+      "refusals": [],
+      "crossings": 1,
+      "exitBps": -201,
+      "heldBps": -796,
+      "avoidedBps": 595,
+      "postExitLowBps": -1497,
+      "wideQuotes": 0,
+      "widestBps": 117
+    },
+    "300": {
+      "stopBps": 300,
+      "trailing": false,
+      "startPrice": 1698000000000000000000,
+      "lastPrice": 1563000000000000000000,
+      "stop": 1647060000000000000000,
+      "lowest": 1415000000000000000000,
+      "highest": 1751000000000000000000,
+      "fires": [
+        {
+          "block": 63006285,
+          "price": 1646000000000000000000,
+          "fill": 3282.124,
+          "comparePrice": 1651000000000000000000,
+          "deviationBps": 30,
+          "minOut": 3232.89214,
+          "stop": 1647.06
+        }
+      ],
+      "refusals": [],
+      "crossings": 1,
+      "exitBps": -307,
+      "heldBps": -796,
+      "avoidedBps": 489,
+      "postExitLowBps": -1404,
+      "wideQuotes": 0,
+      "widestBps": 117
+    },
+    "500": {
+      "stopBps": 500,
+      "trailing": false,
+      "startPrice": 1698000000000000000000,
+      "lastPrice": 1563000000000000000000,
+      "stop": 1613100000000000000000,
+      "lowest": 1415000000000000000000,
+      "highest": 1751000000000000000000,
+      "fires": [
+        {
+          "block": 63750923,
+          "price": 1612000000000000000000,
+          "fill": 3214.328,
+          "comparePrice": 1620000000000000000000,
+          "deviationBps": 49,
+          "minOut": 3166.11308,
+          "stop": 1613.1
+        }
+      ],
+      "refusals": [],
+      "crossings": 1,
+      "exitBps": -507,
+      "heldBps": -796,
+      "avoidedBps": 289,
+      "postExitLowBps": -1223,
+      "wideQuotes": 0,
+      "widestBps": 117
+    },
+    "1000": {
+      "stopBps": 1000,
+      "trailing": false,
+      "startPrice": 1698000000000000000000,
+      "lastPrice": 1563000000000000000000,
+      "stop": 1528200000000000000000,
+      "lowest": 1415000000000000000000,
+      "highest": 1751000000000000000000,
+      "fires": [
+        {
+          "block": 65501994,
+          "price": 1527000000000000000000,
+          "fill": 3044.838,
+          "comparePrice": 1533000000000000000000,
+          "deviationBps": 39,
+          "minOut": 2999.16543,
+          "stop": 1528.2
+        }
+      ],
+      "refusals": [],
+      "crossings": 1,
+      "exitBps": -1008,
+      "heldBps": -796,
+      "avoidedBps": -212,
+      "postExitLowBps": -734,
+      "wideQuotes": 0,
+      "widestBps": 117
+    }
+  },
+  "venueStats": {
+    "widestBps": 329,
+    "wideSwaps": 0,
+    "wideEpisodes": 0,
+    "staleSwaps": 36,
+    "swaps": 162553
+  },
+  "generatedAt": 1796309683
+}
