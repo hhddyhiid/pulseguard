@@ -1,9 +1,21 @@
 # Test report — PulseGuard
 
-Generated with `forge test` on 2026-11-29: **147 passed / 0 failed** (147 tests). Regenerate with `python3 ops/test_report.py`.
+Generated with `forge test` on 2026-12-03: **159 passed / 0 failed** (159 tests). Regenerate with `python3 ops/test_report.py`.
 
 | Suite | Test | Result |
 | --- | --- | --- |
+| GuardFuzzTest | `testFuzz_absoluteFloorIsNeverUndercut(uint256,uint256)` | PASS |
+| GuardFuzzTest | `testFuzz_onlyProxyCanProtect(address)` | PASS |
+| GuardFuzzTest | `testFuzz_onlyTrustedReactiveCanProtect(address)` | PASS |
+| GuardFuzzTest | `testFuzz_outOfRangeAttemptChangesNothing(uint256)` | PASS |
+| GuardFuzzTest | `testFuzz_payoutNeverBelowSlippageFloor(uint256,uint16)` | PASS |
+| GuardFuzzTest | `testFuzz_priceAboveStopNeverPays(uint256)` | PASS |
+| GuardFuzzTest | `testFuzz_withdrawNeverReachesArmedEscrow(uint256,uint256)` | PASS |
+| GuardInvariantTest | `invariant_attemptsAndCoverage()` | PASS |
+| GuardInvariantTest | `invariant_escrowEqualsRecordedBalance()` | PASS |
+| GuardInvariantTest | `invariant_neverPaysBelowUserFloor()` | PASS |
+| GuardInvariantTest | `invariant_onePayoutPerVersion()` | PASS |
+| GuardInvariantTest | `invariant_payoutsOnlyToTheOwner()` | PASS |
 | IntegrationTest | `test_cancelEventFromTheGuardClearsTheMirror()` | PASS |
 | IntegrationTest | `test_lateCallbackForACancelledVersionDoesNotEndTheNewRule()` | PASS |
 | IntegrationTest | `test_recoveredPriceDoesNotTakeTheProtectionAway()` | PASS |

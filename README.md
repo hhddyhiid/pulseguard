@@ -57,13 +57,13 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 | --- | --- | --- | --- |
 | **1** | **The code at the address is this code** | [PositionGuard on Sourcify](https://repo.sourcify.dev/84532/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4) · [the reactive contract](https://repo.sourcify.dev/5318007/0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539) · [all five, §3](#3-deployed-addresses) | 5 of 5 deployed contracts verified on 2026-12-03 — 3 exact matches (creation and runtime, metadata included) and 2 bytecode matches for the two test tokens; the address, the compiler settings and the source on one page |
 | **2** | **Every rule is proved twice: by a test, then by breaking the code** | `git clone https://github.com/hhddyhiid/pulseguard && cd pulseguard`<br>`forge test -vv`<br>`python3 script/mutants.py` | **159 tests pass** (directed, 7 fuzzed properties, 5 handler-based invariants) and **220 single-point mutants, 220 killed, 0 survived** across six operators, one decision per mutant. A survivor, a skip or a compile error makes the script exit non-zero, and the CI badge above runs exactly these two commands |
-| **3** | **The decision itself is interactive** | <https://check.amerb.com/pulseguard/dashboard/#sandbox> | §04 of the dashboard: drag the execution venue's price between 1,700 and 2,700 mUSDC/WETH. Between the stop and ±10% of the corroborating venue the sale is admitted; pushed outside the band — or left with no second quote — the quorum refuses and reports `VenueAnomaly` instead of selling |
+| **3** | **The decision itself is interactive** | <https://check.amerb.com/pulseguard/dashboard/#sandbox> | §04 of the dashboard: drag the execution venue's price between 1,700 and 2,700 mUSDC/WETH. At or below the stop while the corroborating venue's quote is inside 10%, the sale is admitted; above the stop there is nothing to protect; outside the band — or with no fresh second quote at all — the quorum refuses (`VenueAnomaly` / `VenueUncorroborated`) instead of selling |
 
 ## Where each criterion is evidenced
 
 | Criterion | What is on this deployment, and where to check it |
 | --- | --- |
-| **Execution** | **3 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 = **13,846.21 mUSDC**) and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The hosted dashboard replays each one step by step; the 103-second cut walks the fastest. |
+| **Execution** | **3 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 = **13,846.21 mUSDC**) and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The hosted dashboard replays each one step by step; the 114-second cut walks the fastest. |
 | **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
 | **Usefulness** | A position leaves **0.80–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a single venue pushed away from the market produces **no callback at all**. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
 | **Craft** | **159 tests** (`forge test`: directed, fuzzed and invariant), **220 of 220 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
@@ -441,7 +441,7 @@ docs/                                architecture, judge guide, mutant catalogue
 ```
 
 A read-only dashboard that queries both chains over public RPC is served at
-https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing) and the 103-second demo, built from
-the same record, at https://check.amerb.com/pulseguard/pulseguard-demo-v6.mp4.
+https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing) and the 114-second demo, built from
+the same record, at https://check.amerb.com/pulseguard/pulseguard-demo-v7.mp4.
 
 MIT licensed. No server, no key, no off-chain component runs anywhere.

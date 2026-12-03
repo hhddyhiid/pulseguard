@@ -34,7 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAMES = os.path.join(ROOT, "demo", "frames")
 AUDIO = os.path.join(ROOT, "demo", "audio")
 OUT = os.path.join(ROOT, "demo.mp4")
-MAX_SECONDS = 105.0
+MAX_SECONDS = 120.0
 
 W, H = 1920, 1080
 BG = (7, 8, 13)
@@ -365,6 +365,88 @@ def test_count():
     return 0
 
 
+def card_proof(dep, ev):
+    image, draw = canvas()
+    kicker(draw, "craft · proved twice, then broken on purpose")
+    draw.text((110, 140), "Every rule has a test. Every rule also has a mutant.", font=font(50, bold=True), fill=TEXT)
+
+    panel(draw, [110, 240, 600, 560])
+    draw.text((140, 268), "verified code", font=font(26), fill=MUTED)
+    draw.text((140, 316), "5 / 5", font=font(96, bold=True), fill=PULSE)
+    draw.text((140, 440), "deployed contracts on Sourcify", font=font(25), fill=TEXT)
+    draw.text((140, 478), "3 exact · 2 bytecode matches", font=font(23), mono=True, fill=MUTED)
+    draw.text((140, 512), "the source at the address, not here", font=font(21), fill=MUTED)
+
+    panel(draw, [640, 240, 1130, 560], fill=PANEL_2)
+    draw.text((670, 268), "the suite", font=font(26), fill=MUTED)
+    draw.text((670, 316), f"{test_count()}", font=font(96, bold=True), fill=GREEN)
+    draw.text((670, 440), "tests, no network needed", font=font(25), fill=TEXT)
+    draw.text((670, 478), "directed · fuzzed · invariant", font=font(21, mono=True), fill=MUTED)
+    draw.text((670, 512), "duplicate deliveries, stale decisions", font=font(20), fill=MUTED)
+
+    panel(draw, [1170, 240, 1810, 560], fill=(10, 12, 18))
+    draw.text((1200, 268), "the mutation sweep", font=font(26), fill=MUTED)
+    draw.text((1200, 316), "220 / 220", font=font(96, bold=True), fill=WARN)
+    draw.text((1200, 440), "single-point mutants killed", font=font(25), fill=TEXT)
+    draw.text((1200, 478), "0 survived · 0 invalid · 6 operators", font=font(21, mono=True), fill=MUTED)
+    draw.text((1200, 512), "docs/MUTANTS.md lists every one", font=font(21), fill=MUTED)
+
+    panel(draw, [110, 596, 1810, 838], fill=PANEL_2)
+    draw.text((140, 620), "what the sweep changes, one at a time", font=font(26), fill=MUTED)
+    rows = [
+        ("DELETE", "a check the code performs is removed"),
+        ("COND", "a comparison or a branch is inverted"),
+        ("CONST", "a constant, a scale or a fixed value is changed"),
+        ("BOUND", "a >= / > / <= / < boundary moves by one"),
+        ("ARITH", "an arithmetic step is changed or dropped"),
+        ("RETURN", "a returned value is replaced by another"),
+    ]
+    for i, (op, text) in enumerate(rows):
+        x = 140 + (i % 3) * 560
+        y = 664 + (i // 3) * 82
+        draw.text((x, y), op, font=font(24, mono=True, bold=True), fill=PULSE)
+        draw.text((x, y + 32), text, font=font(20), fill=MUTED)
+
+    draw.text((140, 856), "Each mutant is applied to the source, the whole suite runs, and the file is restored — a survivor",
+              font=font(23), fill=MUTED)
+    draw.text((140, 890), "makes the script exit non-zero, so the badge above cannot be green with a hole in it.",
+              font=font(23), fill=MUTED)
+    footer(draw)
+    return image
+
+
+SANDBOX_CROP = (356, 118, 1550, 462)
+
+
+def card_sandbox_still(path, caption, tone, index, total=4):
+    image, draw = canvas()
+    kicker(draw, "the rule, on the live page · nobody is sending anything")
+
+    panel(draw, [80, 146, 1840, 206], fill=(10, 12, 18))
+    draw.text((104, 162), "check.amerb.com/pulseguard/dashboard/#sandbox", font=font(24, mono=True), fill=PULSE)
+    draw.text((1470, 164), "no wallet · no request sent", font=font(21), fill=MUTED)
+
+    shot = Image.open(os.path.join(ROOT, "demo", "sandbox", path)).convert("RGB")
+    crop = shot.crop(SANDBOX_CROP)
+    scale = 1770 / crop.width
+    crop = crop.resize((1770, int(crop.height * scale)), Image.LANCZOS)
+    image.paste(crop, (75, 222))
+
+    y = 222 + crop.height + 26
+    draw.text((80, y), caption, font=font(31, bold=True), fill=tone)
+    draw.text((80, y + 46), "the same slider, the same stop, the same second venue — only the execution venue's price moves",
+              font=font(23), fill=MUTED)
+
+    for i in range(total):
+        x = 1660 + i * 44
+        if i + 1 == index:
+            draw.ellipse([x, y + 60, x + 22, y + 82], fill=tone)
+        else:
+            draw.ellipse([x, y + 60, x + 22, y + 82], outline=LINE, width=3)
+    footer(draw)
+    return image
+
+
 def card_close(dep, ev):
     image, draw = canvas()
     kicker(draw, "reproduce it")
@@ -374,7 +456,7 @@ def card_close(dep, ev):
     draw.text((140, 280), "the suite, no network needed", font=font(28), fill=MUTED)
     draw.text((140, 340), f"{count}", font=font(150, bold=True), fill=GREEN)
     draw.text((140, 520), "passing tests, 0 failing (TEST_REPORT.md)", font=font(28), fill=TEXT)
-    draw.text((140, 566), "single-venue refusal, abandon receipts, idempotent re-announcement,\nduplicate deliveries, stale decisions, a bounded attempt budget",
+    draw.text((140, 566), "single-venue refusal, abandon receipts,\nduplicate deliveries, stale decisions",
               font=font(21), fill=MUTED)
 
     panel(draw, [980, 250, 1810, 620], fill=PANEL_2)
@@ -383,7 +465,9 @@ def card_close(dep, ev):
     draw.text((1010, 360), "./verify.sh", font=font(30, mono=True), fill=PULSE)
     draw.text((1010, 420), "public receipt audit (bare Python 3)", font=font(22), fill=MUTED)
     draw.text((1010, 450), "python3 ops/verify_chain.py", font=font(30, mono=True), fill=PULSE)
-    draw.text((1010, 520), "every hash on this page re-derives from the chain", font=font(24), fill=MUTED)
+    draw.text((1010, 520), "220/220 mutants killed · 5/5 contracts verified", font=font(24), fill=GREEN)
+    draw.text((1010, 556), "try the rule: check.amerb.com/pulseguard/dashboard/#sandbox", font=font(20, mono=True),
+              fill=PULSE)
 
     panel(draw, [110, 660, 1810, 930], fill=(10, 12, 18))
     rows = [
@@ -408,38 +492,43 @@ def card_close(dep, ev):
 def narration(dep, ev, runs):
     last = ev[-1] if ev else {}
     lat = last.get("latencyMs") or {}
-    guard = last.get("guard") or {}
     control = (dep.get("controlRuns") or [{}])[-1]
     measured = lat.get("measured") or lat.get("fromBlockDistance") or 0
     stop = int(dep.get("rule_stop_price") or 2_400e18) / 1e18
     paid = [r for r in (runs.get("rules") or []) if r.get("kind") == "protected"]
     refused = runs.get("refusals") or []
-    paid_words = ", ".join(f"{r.get('filledUsdc', 0) / 1e6:,.0f}" for r in paid)
     return [
-        # 01 - the promise (about 11 s)
+        # 01 - the promise
         "A stop-loss is a promise about time. Today that promise is somebody's bot: a keeper you pay, a "
         "server that holds your key, or one thin pool that anybody can push down for a single block.",
-        # 02 - architecture (about 12 s)
-        "PulseGuard moves it on-chain: two Base pools publish reserves in their logs; a reactive contract on "
-        "Lasna mirrors both; a guard on Base holds the position.",
-        # 03 - control (about 15 s)
-        f"The attack: one venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent away from the other, "
-        f"through the {stop:,.0f} stop, still above the owner's floor - the guard would have paid. Lasna reports "
-        "the dislocation and asks for no callback: nothing sells, the rule stays armed.",
-        # 04 - the record (about 20 s)
-        f"The whole record: {len(paid) + 1} rules, {len(paid) + len(refused)} crossings. Three paid automatically "
-        f"- {paid_words} - in one, one point two and zero point eight seconds. Two refused: a single-venue push "
-        "with no callback, and a fill below the owner's floor. Nothing sold.",
-        # 05 - transactions (about 15 s)
-        "The venue's quote crosses the stop; on Lasna a second venue's fresh quote is inside ten percent, so the "
-        "callback is requested; the guard sells and pays.",
-        # 06 - latency (about 20 s)
-        f"Trade to payment: {measured / 1000:.2f} seconds, {lat.get('blocks', 0)} Base blocks, from the nodes' "
-        f"own headers. Lasna asked for {(guard.get('requestedMinOut') or 0) / 1e6:,.0f}; the guard re-read its "
-        f"own venue and the owner's floors and paid {(guard.get('amountOut') or 0) / 1e6:,.0f}.",
-        # 07 - close (about 12 s)
-        f"{test_count()} tests, no network needed: duplicate deliveries, a dislocated venue, an expired "
-        "decision, an attempt budget that ends a rule. Every hash re-derives from the chain.",
+        # 02 - architecture
+        "PulseGuard moves it on-chain. Two Base pools publish their reserves in their own logs; a reactive "
+        "contract on Lasna mirrors both; a guard on Base holds the position and pays it out.",
+        # 03 - control
+        f"The attack first. One venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent away from "
+        f"the other, through the {stop:,.0f} stop, still above the owner's floor. Lasna reports the dislocation "
+        "and asks for no callback: nothing sells, and the rule stays armed.",
+        # 04 - the record
+        f"The record, on one deployment: {len(paid)} positions paid automatically in one, one point two and "
+        f"zero point eight seconds, {sum(r.get('filledUsdc', 0) for r in paid) / 1e6:,.0f} mUSDC in total. "
+        f"{len(refused)} crossings refused, nothing sold in either.",
+        # 05 - the three transactions
+        "Three transactions, one loop: the venue's swap, the Lasna decision and the Base payment, each one "
+        "a hash on a public explorer.",
+        # 06 - latency
+        f"Trade to payment: {measured / 1000:.2f} seconds on the last loop, {lat.get('blocks', 0)} Base blocks, "
+        "measured from the two block headers themselves.",
+        # 06 - proof
+        "Every rule is proved twice. Five of five contracts verified on Sourcify. A hundred and fifty-nine "
+        "tests. And two hundred and twenty single-point mutants: one decision changed per run, every one "
+        "killed, none survived. The CI badge runs the same two commands.",
+        # 07 - sandbox
+        "And you can try the rule yourself. At twenty-three hundred the second venue corroborates the price and "
+        "the position is protected. At twenty-two hundred the same quote is a dislocation, so nothing sells — "
+        "while a single-venue stop-loss fires on it. That is the whole difference.",
+        # 08 - close
+        "Two commands reproduce it, and every hash re-derives from the chain. PulseGuard: a stop-loss whose "
+        "two halves have to agree.",
     ]
 
 
@@ -492,27 +581,47 @@ def main():
     if not ev:
         raise SystemExit("no evidence.json: run ops/latency.py after the recorded loop")
 
-    cards = [
-        ("01_pain", card_pain(dep, ev, runs)),
-        ("02_architecture", card_architecture(dep, ev)),
-        ("03_control", card_control(dep, ev)),
-        ("04_record", card_record(dep, ev, runs)),
-        ("05_transactions", card_transactions(dep, ev)),
-        ("06_latency", card_latency(dep, ev)),
-        ("07_close", card_close(dep, ev)),
+    sandbox_stills = [
+        ("2700.png", "2,700 — above the stop: there is nothing to protect yet.", MUTED),
+        ("2300.png", "2,300 — under the stop, BETA corroborates within 8.7%: PROTECTS and sells.", GREEN),
+        ("2199.png", "2,199 — the recorded control, 13.7% off BETA: NO SALE while a single venue would fire.", DANGER),
+        ("1700.png", "1,700 — a 47% dislocation only one venue prints: still no sale.", DANGER),
+    ]
+    sandbox_frames = [
+        (f"078_sandbox_{i}", card_sandbox_still(name, caption, tone, i))
+        for i, (name, caption, tone) in enumerate(sandbox_stills, start=1)
+    ]
+
+    # (frames, narration): one segment per group; a group with several frames holds each for an equal share.
+    groups = [
+        ([("01_pain", card_pain(dep, ev, runs))], None),
+        ([("02_architecture", card_architecture(dep, ev))], None),
+        ([("03_control", card_control(dep, ev))], None),
+        ([("04_record", card_record(dep, ev, runs))], None),
+        ([("05_transactions", card_transactions(dep, ev))], None),
+        ([("06_latency", card_latency(dep, ev))], None),
+        ([("07_proof", card_proof(dep, ev))], None),
+        (sandbox_frames, None),
+        ([("09_close", card_close(dep, ev))], None),
     ]
     script = narration(dep, ev, runs)
+    if len(script) != len(groups):
+        raise SystemExit(f"{len(script)} narration groups for {len(groups)} card groups: they must match")
+    groups = [(frames, text) for (frames, _), text in zip(groups, script)]
 
-    for (name, image), _ in zip(cards, script):
-        image.save(os.path.join(FRAMES, f"{name}.png"))
-        print(f"frame {name}")
+    for frames, _ in groups:
+        for name, image in frames:
+            image.save(os.path.join(FRAMES, f"{name}.png"))
+            print(f"frame {name}")
 
     if only_frames:
         print("frames only; skipping audio and video")
         return
 
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     segments = []
-    for (name, _), text in zip(cards, script):
+    for frames, text in groups:
+        name = frames[0][0]
         audio = os.path.join(AUDIO, f"{name}.mp3")
         if os.path.exists(audio) and os.environ.get("REUSE_AUDIO") == "1":
             pass
@@ -520,16 +629,45 @@ def main():
             if os.path.exists(audio):
                 os.remove(audio)  # the narration is data-filled: re-voice when it changes
             tts(text, audio)
+        length = duration(audio)
         video = os.path.join(AUDIO, f"{name}.mp4")
-        subprocess.run(
-            [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loop", "1", "-i", os.path.join(FRAMES, f"{name}.png"),
-             "-i", audio, "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-r", "30",
-             "-pix_fmt", "yuv420p", "-vf", "scale=1920:1080", "-c:a", "aac", "-b:a", "160k",
-             "-shortest", "-af", "apad=pad_dur=0.12", video],
-            check=True, capture_output=True,
-        )
+
+        if len(frames) == 1:
+            subprocess.run(
+                [ffmpeg, "-y", "-loop", "1", "-i", os.path.join(FRAMES, f"{name}.png"),
+                 "-i", audio, "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-r", "30",
+                 "-pix_fmt", "yuv420p", "-vf", "scale=1920:1080", "-c:a", "aac", "-b:a", "160k",
+                 "-shortest", "-af", "apad=pad_dur=0.12", video],
+                check=True, capture_output=True,
+            )
+        else:
+            # A group of stills: each frame holds an equal share of the narration, then one audio track.
+            share = (length + 0.12) / len(frames)
+            clips = []
+            for name_, _ in frames:
+                clip = os.path.join(AUDIO, f"clip_{name_}.mp4")
+                subprocess.run(
+                    [ffmpeg, "-y", "-loop", "1", "-t", f"{share:.3f}", "-i",
+                     os.path.join(FRAMES, f"{name_}.png"), "-c:v", "libx264", "-preset", "medium",
+                     "-tune", "stillimage", "-r", "30", "-pix_fmt", "yuv420p", "-vf", "scale=1920:1080",
+                     clip],
+                    check=True, capture_output=True,
+                )
+                clips.append(clip)
+            listing = os.path.join(AUDIO, f"{name}_stills.txt")
+            with open(listing, "w") as handle:
+                for clip in clips:
+                    handle.write(f"file '{clip}'\n")
+            silent = os.path.join(AUDIO, f"{name}_silent.mp4")
+            subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", silent],
+                           check=True, capture_output=True)
+            subprocess.run(
+                [ffmpeg, "-y", "-i", silent, "-i", audio, "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                 "-shortest", video],
+                check=True, capture_output=True,
+            )
         segments.append(video)
-        print(f"segment {name} {duration(audio):.1f}s")
+        print(f"segment {name} {length:.1f}s" + (f" over {len(frames)} stills" if len(frames) > 1 else ""))
 
     listing = os.path.join(AUDIO, "concat.txt")
     with open(listing, "w") as handle:
@@ -537,8 +675,7 @@ def main():
             handle.write(f"file '{segment}'\n")
 
     subprocess.run(
-        [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "concat", "-safe", "0", "-i", listing,
-         "-c", "copy", OUT],
+        [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", OUT],
         check=True, capture_output=True,
     )
     total = duration(OUT)
