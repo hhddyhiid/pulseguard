@@ -33,5 +33,5 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Mutation sweep (25 mutants)
+      - name: Mutation sweep (every rule, one mutant at a time)
         run: python3 script/mutants.py
