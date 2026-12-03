@@ -135,7 +135,7 @@ def judge_guide(dep, ev):
                 "**What the four official criteria can check here.** *Execution*: the three payments and two refusals above, each with its own origin, decision and outcome transaction. "
                 "*Integration*: the decision is made by the Lasna contract from the venues' own swap logs — no keeper, no oracle, no backend; delete the reactive half and no sale happens. "
                 "*Usefulness*: a position leaves 0.80-1.20 s after the venue prints through the stop, at or above the owner's slippage and absolute floors. "
-                "*Craft*: 147 tests, a bare-Python audit (`ops/verify_chain.py`), a replayable dashboard and a 103-second cut, all generated from the same record.\n"
+                "*Craft*: 159 tests, 220 of 220 single-point mutants killed across six operators, a bare-Python audit (`ops/verify_chain.py`), a replayable dashboard and a 114-second cut, all generated from the same record.\n"
             )
 
     return f"""# A judge's two-minute path through PulseGuard

@@ -77,6 +77,6 @@ clearest single witness. `M` marks a rule also covered by the mutation sweep in 
    so escrow is never stuck; a user who wants a longer horizon must re-arm.
 6. **No third-party audit.** The verification on Sourcify proves which bytecode is deployed; the tests and the
    mutation sweep are our own. Treat the code as unaudited.
-7. **The 103-second video and the dashboard are evidence, not proof.** Every number in them is generated from
+7. **The 114-second video and the dashboard are evidence, not proof.** Every number in them is generated from
    `runs.json`/`evidence.json`, and `ops/verify_chain.py` re-reads the pinned receipts — but the script checks
    the record it is given, not the deployment's whole history.
