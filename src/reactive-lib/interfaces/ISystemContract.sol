@@ -2,18 +2,21 @@
 
 pragma solidity ^0.8.29;
 
-import { IPayable } from "./IPayable.sol";
-import { ISubscriptionService } from "./ISubscriptionService.sol";
+import {IPayable} from "./IPayable.sol";
+import {ISubscriptionService} from "./ISubscriptionService.sol";
 
 /**
  * @title Interface for the Reactive Network's system contract.
  */
 interface ISystemContract is IPayable, ISubscriptionService {
     /// @title List of supported callback configuration versions.
-    enum CallbackVersion { V_1_0 }
+    enum CallbackVersion {
+        V_1_0
+    }
 
     /// @title Callback configuration struct for legacy-style callbacks.
-    struct CallbackConfiguration_V_1_0 { // forge-lint: disable-line(pascal-case-struct)
+    struct CallbackConfiguration_V_1_0 {
+        // forge-lint: disable-line(pascal-case-struct)
         uint256 chainId;
         address recipient;
         uint64 gasLimit;

@@ -16,3 +16,12 @@ runs = 256
 [fmt]
 line_length = 110
 tab_width = 4
+
+# Mutation runs: the point is to notice a broken rule, not to explore; a smaller search keeps the
+# 25-mutant sweep under a couple of minutes while every invariant still runs.
+[profile.mutants]
+[profile.mutants.fuzz]
+runs = 64
+[profile.mutants.invariant]
+runs = 12
+depth = 24

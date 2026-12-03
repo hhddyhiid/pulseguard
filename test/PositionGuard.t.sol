@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.29;
 
-import { Test } from "forge-std/Test.sol";
-import { TestAsset } from "../src/token/TestAsset.sol";
-import { PulsePool } from "../src/amm/PulsePool.sol";
-import { PositionGuard } from "../src/guard/PositionGuard.sol";
-import { IPayable } from "../src/reactive-lib/interfaces/IPayable.sol";
+import {Test} from "forge-std/Test.sol";
+import {TestAsset} from "../src/token/TestAsset.sol";
+import {PulsePool} from "../src/amm/PulsePool.sol";
+import {PositionGuard} from "../src/guard/PositionGuard.sol";
+import {IPayable} from "../src/reactive-lib/interfaces/IPayable.sol";
 
 contract PositionGuardTest is Test {
     TestAsset internal usdc;
@@ -63,7 +63,7 @@ contract PositionGuardTest is Test {
         weth = new TestAsset("Mock WETH", "mWETH", 18, address(this));
         pool = new PulsePool(address(usdc), address(weth), 30);
 
-        guard = new PositionGuard{ value: 1 ether }(IPayable(proxy), reactive, weth, usdc, address(pool));
+        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool));
 
         usdc.mint(lp, 500_000e6);
         weth.mint(lp, 500e18);
@@ -296,7 +296,9 @@ contract PositionGuardTest is Test {
     function test_protect_revertsForUnexpectedReactiveContract() public {
         _armAlice();
         vm.prank(proxy);
-        vm.expectRevert(abi.encodeWithSelector(bytes4(keccak256("CallbackNotAuthorized(address,address)")), bob, reactive));
+        vm.expectRevert(
+            abi.encodeWithSelector(bytes4(keccak256("CallbackNotAuthorized(address,address)")), bob, reactive)
+        );
         guard.protect(bob, alice, 0, 2_300e18, 1, 1, block.timestamp, block.timestamp);
     }
 
@@ -548,7 +550,7 @@ contract PositionGuardTest is Test {
         _armAlice();
         _crash();
 
-        (uint256 expectedBefore, ,) = guard.previewFloor(alice);
+        (uint256 expectedBefore,,) = guard.previewFloor(alice);
         uint256 staleFloor = (expectedBefore * 9900) / 10_000; // 1% under the price *before* the improvement
 
         alpha_buy(1_000e6); // ~0.43 mWETH bought back: the venue pays a little more
@@ -587,7 +589,7 @@ contract PositionGuardTest is Test {
         vm.stopPrank();
 
         _crash(); // a 7% dislocation: the quote is now below the absolute floor
-        (uint256 expectedAfter, ,) = guard.previewFloor(alice);
+        (uint256 expectedAfter,,) = guard.previewFloor(alice);
         assertLt(expectedAfter, guard.ruleOf(alice).minOutAbsolute);
 
         vm.expectEmit(true, false, false, true, address(guard));
@@ -848,7 +850,9 @@ contract PositionGuardTest is Test {
 
     /// @dev Delivers one authenticated decision the way the callback proxy does, with the observed time and
     /// the decision time both "now" unless a test says otherwise.
-    function _protect(address user_, uint256 minOut_, uint256 price_, uint256 nonce_, uint256 attemptId_) internal {
+    function _protect(address user_, uint256 minOut_, uint256 price_, uint256 nonce_, uint256 attemptId_)
+        internal
+    {
         vm.prank(proxy);
         guard.protect(reactive, user_, minOut_, price_, nonce_, attemptId_, block.timestamp, block.timestamp);
     }

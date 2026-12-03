@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.29;
 
-import { ISystemContract } from "../../src/reactive-lib/interfaces/ISystemContract.sol";
-import { IReactive } from "../../src/reactive-lib/interfaces/IReactive.sol";
+import {ISystemContract} from "../../src/reactive-lib/interfaces/ISystemContract.sol";
+import {IReactive} from "../../src/reactive-lib/interfaces/IReactive.sol";
 
 /// @title MockSystem
 /// @notice Stand-in for the Reactive Network system contract at 0x8888...8888.
@@ -196,22 +196,23 @@ contract MockSystem {
         bytes calldata data_,
         uint256 logIndex_
     ) external {
-        IReactive(payable(reactive_)).react(
-            IReactive.LogRecord({
-                chainId: chainId_,
-                contractAddress: origin_,
-                topic0: topic0_,
-                topic1: topic1_,
-                topic2: 0,
-                topic3: 0,
-                data: data_,
-                blockNumber: block.number,
-                opCode: 3,
-                blockHash: 0,
-                txHash: 0,
-                logIndex: logIndex_
-            })
-        );
+        IReactive(payable(reactive_))
+            .react(
+                IReactive.LogRecord({
+                    chainId: chainId_,
+                    contractAddress: origin_,
+                    topic0: topic0_,
+                    topic1: topic1_,
+                    topic2: 0,
+                    topic3: 0,
+                    data: data_,
+                    blockNumber: block.number,
+                    opCode: 3,
+                    blockHash: 0,
+                    txHash: 0,
+                    logIndex: logIndex_
+                })
+            );
     }
 
     receive() external payable {}

@@ -17,7 +17,7 @@ One guard, one reactive contract, never re-deployed: **3 rules paid automaticall
 | control-single-venue | — | — | **no callback · `VenueAnomaly` on Lasna**, nothing sold | [decide](https://lasna.reactscan.net/tx/0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7) |
 | v4-floor-refusal | 2,400 | 2.50 mWETH | **refused · `BELOW_USER_FLOOR`**, nothing sold | [decide](https://lasna.reactscan.net/tx/0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5) · [refuse](https://base-sepolia.blockscout.com/tx/0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5) |
 
-**What the four official criteria can check here.** *Execution*: the three payments and two refusals above, each with its own origin, decision and outcome transaction. *Integration*: the decision is made by the Lasna contract from the venues' own swap logs — no keeper, no oracle, no backend; delete the reactive half and no sale happens. *Usefulness*: a position leaves 0.80-1.20 s after the venue prints through the stop, at or above the owner's slippage and absolute floors. *Craft*: 147 tests, a bare-Python audit (`ops/verify_chain.py`), a replayable dashboard and a 103-second cut, all generated from the same record.
+**What the four official criteria can check here.** *Execution*: the three payments and two refusals above, each with its own origin, decision and outcome transaction. *Integration*: the decision is made by the Lasna contract from the venues' own swap logs — no keeper, no oracle, no backend; delete the reactive half and no sale happens. *Usefulness*: a position leaves 0.80-1.20 s after the venue prints through the stop, at or above the owner's slippage and absolute floors. *Craft*: 159 tests (directed, fuzz and handler-based invariants), 25 of 25 mutants killed, a bare-Python audit (`ops/verify_chain.py`), a replayable dashboard and a 103-second cut, all generated from the same record.
 
 ## 1. Look at the loop that ran (30 s)
 
@@ -84,7 +84,7 @@ price of 0.00.
    paying chain the authority: rule version, attempt id, decision age *and* price age, the venue's own spot
    price, the user's slippage tolerance and absolute floor, atomic payout.
 3. `src/amm/PulsePool.sol` - the venue; every trade emits `Swap` carrying the post-trade reserves.
-4. `test/` - 147 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
+4. `test/` - 159 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
    their own events be the only channel between them (cancel, re-arm, a late callback, a dislocated venue).
 
 The user's absolute floor on this deployment was **5,234.07 mUSDC** for the whole position: below it the
@@ -93,7 +93,7 @@ guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., 
 ## 5. Reproduce it (optional)
 
 ```bash
-./verify.sh                    # build + 147 tests + the whole loop on a local chain, including the control
+./verify.sh                    # build + 159 tests + the whole loop on a local chain, including the control
 python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain
 ```
 

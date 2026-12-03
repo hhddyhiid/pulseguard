@@ -14,11 +14,7 @@ interface IPulsePool {
 
     function quoteOut(address tokenIn_, uint256 amountIn_) external view returns (uint256 amountOut_);
 
-    function swapExactIn(
-        address tokenIn_,
-        uint256 amountIn_,
-        uint256 minOut_,
-        address to_,
-        uint256 deadline_
-    ) external returns (uint256 amountOut_);
+    function swapExactIn(address tokenIn_, uint256 amountIn_, uint256 minOut_, address to_, uint256 deadline_)
+        external
+        returns (uint256 amountOut_);
 }

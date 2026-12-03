@@ -2,8 +2,8 @@
 
 pragma solidity ^0.8.29;
 
-import { IPayable } from "../interfaces/IPayable.sol";
-import { AbstractPayer } from "./AbstractPayer.sol";
+import {IPayable} from "../interfaces/IPayable.sol";
+import {AbstractPayer} from "./AbstractPayer.sol";
 
 /**
  * @title Abstract base contract for contracts receiving the Reactive Network callbacks.

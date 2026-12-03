@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.29;
 
-import { Test } from "forge-std/Test.sol";
-import { PulseMath } from "../src/library/PulseMath.sol";
+import {Test} from "forge-std/Test.sol";
+import {PulseMath} from "../src/library/PulseMath.sol";
 
 contract PulseMathTest is Test {
     uint256 internal constant USDC_SCALE = 1e12;

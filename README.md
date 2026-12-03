@@ -1,5 +1,10 @@
 # PulseGuard — a cross-chain stop-loss that will not act on a single venue's price
 
+[![tests](https://img.shields.io/badge/tests-159%20passing%20%C2%B7%2025%2F25%20mutants-2bd4a4)](#3-deployed-addresses)
+[![Sourcify](https://img.shields.io/badge/Sourcify-5%2F5%20deployed%20contracts-2bd4a4)](#3-deployed-addresses)
+[![record](https://img.shields.io/badge/record-3%20payments%20%C2%B7%202%20refusals-6ee7ff)](https://check.amerb.com/pulseguard/dashboard/)
+[![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 **Reactive Omni Buildathon · track: Every Second Counts · Base Sepolia ⇄ Reactive Lasna**
 
 A stop-loss is a promise about *time*, and every version of it today is somebody's bot: a keeper you pay, a
@@ -42,6 +47,8 @@ made the decision**, and **neither chain trusts a single venue's quote**:
   back, and a re-announcement of the version it is already tracking changes nothing at all.
 
 > In a hurry? [`docs/JUDGE_GUIDE.md`](docs/JUDGE_GUIDE.md) walks the three transactions in two minutes.
+> Before trusting the badge? [`docs/SECURITY.md`](docs/SECURITY.md) lists every attack the design answers, the test
+> and mutant that proves it, and the limits that remain.
 
 ## Where each criterion is evidenced
 
@@ -50,7 +57,7 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 | **Execution** | **3 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 = **13,846.21 mUSDC**) and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The hosted dashboard replays each one step by step; the 103-second cut walks the fastest. |
 | **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
 | **Usefulness** | A position leaves **0.80–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a single venue pushed away from the market produces **no callback at all**. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
-| **Craft** | **147 tests** (`forge test`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
+| **Craft** | **159 tests** (`forge test`: directed, fuzzed and invariant), **25 of 25 mutants killed** (`script/mutants.py`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
 
 ```
 Base Sepolia (200 ms blocks)         Reactive Lasna (1 s, instant finality)   Base Sepolia
@@ -72,7 +79,7 @@ BETA pool: second venue     ─log─▶  requires another venue to agree,      
 | Automatic payments | **3** — 4,522.27 mUSDC · 3,585.79 mUSDC · 5,738.15 mUSDC, **13,846.21 mUSDC in total**, each paid to its own owner |
 | End-to-end latency | **1.00 s / 1.20 s / 0.80 s** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
 | Refusals | **2** — control-single-venue · v4-floor-refusal; nothing was sold in either, and both are on chain |
-| Tests | **147 passing** / 0 failing (`forge test`), including the adversarial ones |
+| Tests | **159 passing** / 0 failing (`forge test`): directed, 7 fuzzed properties and 5 handler-based invariants; plus 25/25 mutants killed |
 <!-- run:status:end -->
 
 The same loop was measured on the two earlier deployments too: six Base blocks, **1.20 s** (`docs/run4/`'s
@@ -236,19 +243,24 @@ Two kinds of "no", and they are different:
 
 **Reactive Lasna** (chain 5318007, lREACT)
 
-| Contract | Address |
-| --- | --- |
-| `PulseGuardReactive` | `0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539` |
+| Contract | Address | Source |
+| --- | --- | --- |
+| `PulseGuardReactive` | `0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539` | [Sourcify exact match · chain 5318007](https://repo.sourcify.dev/5318007/0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539) |
 
 **Base Sepolia** (chain 84532)
 
-| Contract | Address |
-| --- | --- |
-| `PositionGuard` | `0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4` |
-| `PulsePool` ALPHA (execution venue) | `0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7` |
-| `PulsePool` BETA (corroborating venue) | `0xD36fe7b165e09842A721Ab025a9259F39F22665a` |
-| `TestAsset` mUSDC (6 dp) | `0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd` |
-| `TestAsset` mWETH (18 dp) | `0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed` |
+| Contract | Address | Source |
+| --- | --- | --- |
+| `PositionGuard` | `0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4` | [Sourcify exact match · 84532](https://repo.sourcify.dev/84532/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4) |
+| `PulsePool` ALPHA (execution venue) | `0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7` | [Sourcify exact match](https://repo.sourcify.dev/84532/0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7) |
+| `PulsePool` BETA (corroborating venue) | `0xD36fe7b165e09842A721Ab025a9259F39F22665a` | [Sourcify exact match](https://repo.sourcify.dev/84532/0xD36fe7b165e09842A721Ab025a9259F39F22665a) |
+| `TestAsset` mUSDC (6 dp) | `0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd` | [Sourcify bytecode match](https://repo.sourcify.dev/84532/0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd) |
+| `TestAsset` mWETH (18 dp) | `0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed` | [Sourcify bytecode match](https://repo.sourcify.dev/84532/0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed) |
+
+All five deployed contracts were verified on 2026-12-03: three exact matches (creation and runtime, metadata
+included) and two bytecode matches for the two test tokens. A judge can open the source from the address
+itself instead of taking this repository's word for it. Verification proves what code is at the address; it
+does not vouch for its correctness — that is what the tests, the mutation sweep and the threat model are for.
 <!-- run:addresses:end -->
 
 <!-- run:loop:begin -->
@@ -274,7 +286,7 @@ with their own hashes.
 ## 5. Reproduce it
 
 ```bash
-./verify.sh                    # forge build + 147 tests + the whole loop on a local anvil chain
+./verify.sh                    # forge build + 159 tests + the whole loop on a local anvil chain
 make verify                    # the same three steps, where make is available
 python3 ops/verify_chain.py    # re-check the recorded transactions over plain RPC, no key needed
 ```
@@ -390,7 +402,7 @@ src/guard/PositionGuard.sol          vault + the second opinion on the paying ch
 src/reactive/PulseGuardReactive.sol  the brain: mirror, prices, rules, attempts, callbacks
 src/library/PulseMath.sol            closed-form price and swap maths, bounded
 src/reactive-lib/                    thin interfaces + AbstractReactive/AbstractCallback/Payer
-test/                                147 tests (forge), including adversarial paths
+test/                                159 tests (forge): directed, fuzz, invariants
 ops/                                 deploy, local demo, latency, chain audit, README fill, video, test report
 dashboard/                           static page that reads both chains over public RPC
 docs/                                architecture, judge guide, submission text, earlier runs

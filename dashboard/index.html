@@ -117,6 +117,14 @@
   .s-none { background: rgba(125,135,152,.12); color: var(--muted); }
   .s-violet { background: rgba(168,85,247,.14); color: #c9a4ff; }
   .foot { color: var(--muted); font-size: 12px; margin-top: 30px; line-height: 1.7; }
+  /* quorum sandbox */
+  .sandbox { display: grid; grid-template-columns: 1.1fr .9fr; gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .sandbox { grid-template-columns: 1fr; } }
+  .sandbox input[type=range] { width: 100%; accent-color: #6ee7ff; margin: 10px 0 4px; }
+  .verdict { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+  .verdict .big { font-family: var(--mono); font-size: 15px; letter-spacing: .02em; }
+  .verdict.no { border-color: rgba(255,122,138,.45); }
+  .verdict.yes { border-color: rgba(126,240,179,.45); }
   .bar { height: 6px; border-radius: 999px; background: var(--line); margin-top: 12px; overflow: hidden; }
   .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #6ee7ff, #7ef0b3); }
 
@@ -223,7 +231,7 @@
     </a>
     <a class="chip" href="#verify">
       <div class="k">Craft</div>
-      <div class="v" id="chipCraft">147 tests, an audit script a judge runs with bare Python 3, and a replay that reads the same public RPCs</div>
+      <div class="v" id="chipCraft">159 tests (directed, fuzz and invariants), 25 of 25 mutants killed, an audit script a judge runs with bare Python 3, and a replay that reads the same public RPCs</div>
       <div class="s">verify it in two commands ↓</div>
     </a>
   </div>
@@ -361,8 +369,36 @@
     <div class="note" id="loopNote">Recorded loop —</div>
   </div>
 
+  <!-- ===================== quorum sandbox ===================== -->
+  <h2 id="sandbox"><span class="n">04</span>Try the rule yourself: one venue is not a market</h2>
+  <p class="lede">Drag the execution venue's price. The contract fires only when that price is at or below the stop <em>and</em> a second venue's fresh quote corroborates it inside the 10% band (the contract's own constant). The same drag on a single-venue stop-loss fires on a dislocation nobody else saw. Nothing is sent; this is the rule, computed in your browser from the recorded prices.</p>
+  <div class="sandbox">
+    <div class="card">
+      <div class="label">ALPHA (execution venue) · USDC per WETH</div>
+      <div class="mono" id="alphaOut" style="font-size:22px;margin-top:8px">2,199.39</div>
+      <input id="alphaSlider" type="range" min="1700" max="2700" step="1" value="2199" aria-label="execution venue price">
+      <div class="note" style="margin-top:0">Stop: <span class="mono">2,400.00</span> · BETA (second venue, recorded): <span class="mono" id="betaOut">2,500.00</span> · band: <span class="mono">10%</span></div>
+      <div class="note">At the recorded control, ALPHA was 13.66% under BETA: a real single-venue dislocation, and the guard did not sell. Move the slider above 2,400 and BETA corroborates again — the same rule then protects.</div>
+      <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:12px;cursor:pointer">
+        <input id="betaFresh" type="checkbox" checked> BETA publishes a fresh quote at all
+      </label>
+    </div>
+    <div>
+      <div class="verdict" id="pgVerdict">
+        <div class="label">PulseGuard · two-venue quorum</div>
+        <div class="big" id="pgBig">—</div>
+        <div class="note" id="pgWhy" style="margin:6px 0 0"></div>
+      </div>
+      <div class="verdict" id="naiveVerdict">
+        <div class="label">A single-venue stop-loss</div>
+        <div class="big" id="naiveBig">—</div>
+        <div class="note" style="margin:6px 0 0">Fires whenever this venue prints under the stop — which is exactly the trade a thin pool produces.</div>
+      </div>
+    </div>
+  </div>
+
   <!-- ===================== verify ===================== -->
-  <h2 id="verify"><span class="n">04</span>Two commands, no wallet, no key</h2>
+  <h2 id="verify"><span class="n">05</span>Two commands, no wallet, no key</h2>
   <div class="cols2">
     <div class="card">
       <div class="label">Re-derive this record from the public chains</div>
@@ -371,7 +407,8 @@
         <div><span class="c">$ python3 ops/verify_chain.py</span></div>
         <div><span class="o">… every pinned receipt, event field and the control's counterfactual</span></div>
         <div><span class="o">All checks in this script match the record.</span></div>
-        <div style="margin-top:8px"><span class="c">$ forge test</span> <span class="o">→ 147 passed, 0 failed</span></div>
+        <div style="margin-top:8px"><span class="c">$ forge test</span> <span class="o">→ 159 passed, 0 failed (directed, fuzz and invariants)</span></div>
+        <div><span class="c">$ python3 script/mutants.py</span> <span class="o">→ 25 of 25 mutants killed</span></div>
         <div><span class="c">$ ./verify.sh</span> <span class="o">→ build + tests + the local two-chain loop, control included</span></div>
       </div>
       <div class="note">The audit script is plain Python 3: it talks to the two public RPCs with <span class="mono">urllib</span>. It checks the pinned transactions and the control, not the deployment's whole history, its debt, the proxy's upgrade authority or runtime-byte equality — those are listed in the README's limits section and read from the guard's event log.</div>
@@ -854,6 +891,44 @@ async function loadEvidence() {
       `Last recorded loop (${new Date(last.recordedAt * 1000).toLocaleString()}): ${(measured / 1000).toFixed(2)} s from the trade to the payment — ${last.latencyMs.blocks} Base blocks, measured from the nodes' own block-header timestampMs fields. Individual hop durations are not observable from the two ledgers and are not claimed.`;
   } catch (error) { /* evidence.json is optional */ }
 }
+
+// ---------- quorum sandbox: the rule, in the browser, from the recorded prices ----------
+const STOP = 2400;
+const BETA = 2500;
+const BAND_BPS = 1000; // MAX_VENUE_DEVIATION_BPS in PulseGuardReactive.sol
+
+function renderSandbox() {
+  const slider = document.getElementById("alphaSlider");
+  const fresh = document.getElementById("betaFresh").checked;
+  if (!slider) return;
+  const alpha = Number(slider.value);
+  const band = (alpha * BAND_BPS) / 10000;
+  const diff = Math.abs(BETA - alpha);
+  const belowStop = alpha <= STOP;
+  const withinBand = diff <= band;
+  const fires = belowStop && fresh && withinBand;
+
+  document.getElementById("alphaOut").textContent = alpha.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pg = document.getElementById("pgVerdict");
+  const naive = document.getElementById("naiveVerdict");
+  document.getElementById("pgBig").textContent = fires ? "PROTECTS · sells the position" : "NO SALE · the rule does not fire";
+  let why;
+  if (!belowStop) why = `ALPHA is ${(100 - (alpha / STOP) * 100).toFixed(2)}% above the stop, so there is nothing to protect.`;
+  else if (!fresh) why = "ALPHA is under the stop, but no second venue has a fresh quote. An absent vote cannot carry a sale — the contract calls this VenueUncorroborated.";
+  else if (!withinBand) why = `ALPHA is under the stop, but BETA's quote is ${(diff / alpha * 100).toFixed(2)}% away — outside the 10% band. A dislocation only this venue prints is an anomaly, not a market (this is the recorded 13.66% control).`;
+  else why = `ALPHA is under the stop and BETA corroborates it within ${(diff / alpha * 100).toFixed(2)}%. Fresh, agreeing, and under the stop: the callback asks the guard to sell, and the guard still re-checks this venue and the owner's floor.`;
+  document.getElementById("pgWhy").textContent = why;
+  pg.className = "verdict " + (fires ? "yes" : "no");
+
+  document.getElementById("naiveBig").textContent = belowStop ? "FIRES · sells on this venue alone" : "Holds";
+  naive.className = "verdict " + (belowStop && !fires ? "no" : "");
+}
+
+["alphaSlider", "betaFresh"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("input", renderSandbox);
+});
+renderSandbox();
 
 boot();
 </script>

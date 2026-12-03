@@ -17,7 +17,7 @@ and what the guard re-checked before it paid.
 | 04 | The record | ~22 | All four rules and five crossings on one deployment: three paid (4,522.27 / 3,585.79 / 5,738.15 mUSDC, 1.00 / 1.20 / 0.80 s) and two refused — the single-venue push with no callback, and the fill the guard rejected `BELOW_USER_FLOOR`. 13,846.21 mUSDC paid in total. |
 | 05 | Three transactions | ~10 | The fastest loop: origin swap (1.485 mWETH into ALPHA) → Lasna decision → callback payment, with block numbers and gas. |
 | 06 | Measured | ~15 | 0.80 s from trade to payment, 4 Base blocks, from the nodes' own `timestampMs`; what Lasna asked for reached Base with only the sender filled by the proxy; the fill against the floor. |
-| 07 | Reproduce | ~12 | 147 tests with no network (the count is read from `TEST_REPORT.md`), two commands to re-derive every hash, the four deployed addresses. |
+| 07 | Reproduce | ~12 | 159 tests with no network (the count is read from `TEST_REPORT.md`), two commands to re-derive every hash, the four deployed addresses. |
 
 The hosted file is `https://check.amerb.com/pulseguard/pulseguard-demo-v6.mp4` (served as `video/mp4`; the
 same file is committed at `demo.mp4`). The 209-second cut, its 87-second successor, and why the earlier cuts

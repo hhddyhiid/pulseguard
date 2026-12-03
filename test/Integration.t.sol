@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.29;
 
-import { Test, Vm } from "forge-std/Test.sol";
-import { TestAsset } from "../src/token/TestAsset.sol";
-import { PulsePool } from "../src/amm/PulsePool.sol";
-import { PositionGuard } from "../src/guard/PositionGuard.sol";
-import { PulseGuardReactive } from "../src/reactive/PulseGuardReactive.sol";
-import { IReactive } from "../src/reactive-lib/interfaces/IReactive.sol";
-import { IPayable } from "../src/reactive-lib/interfaces/IPayable.sol";
-import { MockSystem } from "./mocks/MockSystem.sol";
+import {Test, Vm} from "forge-std/Test.sol";
+import {TestAsset} from "../src/token/TestAsset.sol";
+import {PulsePool} from "../src/amm/PulsePool.sol";
+import {PositionGuard} from "../src/guard/PositionGuard.sol";
+import {PulseGuardReactive} from "../src/reactive/PulseGuardReactive.sol";
+import {IReactive} from "../src/reactive-lib/interfaces/IReactive.sol";
+import {IPayable} from "../src/reactive-lib/interfaces/IPayable.sol";
+import {MockSystem} from "./mocks/MockSystem.sol";
 
 /// @title Cross-contract integration
 /// @notice Both real contracts, one EVM, the real events as the only channel between them - nothing here
@@ -48,7 +48,8 @@ contract IntegrationTest is Test {
         beta = new PulsePool(address(usdc), address(weth), 30);
 
         reactive = new PulseGuardReactive(address(this));
-        guard = new PositionGuard{ value: 1 ether }(IPayable(proxy), address(reactive), weth, usdc, address(alpha));
+        guard =
+            new PositionGuard{value: 1 ether}(IPayable(proxy), address(reactive), weth, usdc, address(alpha));
 
         reactive.addVenue(BASE_SEPOLIA, address(alpha), 30, true, 1e12);
         reactive.addVenue(BASE_SEPOLIA, address(beta), 30, true, 1e12);
@@ -119,7 +120,9 @@ contract IntegrationTest is Test {
 
         uint256 before = usdc.balanceOf(alice);
         vm.prank(proxy);
-        guard.protect(address(reactive), payloadUser, minOut, price, version, attemptId, observedAt, decidedAt);
+        guard.protect(
+            address(reactive), payloadUser, minOut, price, version, attemptId, observedAt, decidedAt
+        );
         uint256 paid = usdc.balanceOf(alice) - before;
 
         // 4. the guard's receipt is what settles the mirror, and both sides now say "done"
@@ -166,7 +169,7 @@ contract IntegrationTest is Test {
         vm.prank(trader);
         alpha.swapExactIn(address(weth), 3e18, 0, trader, block.timestamp + 1 hours);
         _feedPoolSwap(address(alpha)); // v1 fires, callback queued
-        (, , uint256 minOutV1, uint256 priceV1, , , , ) = _decodeProtect(sys.lastRequest().payload);
+        (,, uint256 minOutV1, uint256 priceV1,,,,) = _decodeProtect(sys.lastRequest().payload);
 
         // the user changes their mind before the callback lands
         vm.startPrank(alice);
@@ -264,8 +267,7 @@ contract IntegrationTest is Test {
         _feedPoolSwap(address(alpha));
 
         (
-            ,
-            ,
+            ,,
             uint256 minOut,
             uint256 price,
             uint256 version,
