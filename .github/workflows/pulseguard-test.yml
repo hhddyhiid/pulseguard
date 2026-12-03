@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  # The same four checks a judge can run from a clone, on a machine that is not ours.
+  forge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      # `src/` is kept exactly as Sourcify verified it, so only the test tree is format-checked.
+      - name: Format (tests)
+        run: forge fmt --check test/
+      - name: Build (with sizes)
+        run: forge build --sizes
+      - name: Tests — directed, fuzz and invariants
+        run: forge test -vv
+
+  # Every rule the guard depends on, changed one at a time; each change must make a test fail.
+  mutants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Mutation sweep (25 mutants)
+        run: python3 script/mutants.py
