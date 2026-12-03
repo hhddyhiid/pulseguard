@@ -913,7 +913,7 @@ function renderSandbox() {
   const naive = document.getElementById("naiveVerdict");
   document.getElementById("pgBig").textContent = fires ? "PROTECTS · sells the position" : "NO SALE · the rule does not fire";
   let why;
-  if (!belowStop) why = `ALPHA is ${(100 - (alpha / STOP) * 100).toFixed(2)}% above the stop, so there is nothing to protect.`;
+  if (!belowStop) why = `ALPHA is ${((alpha / STOP) * 100 - 100).toFixed(2)}% above the stop, so there is nothing to protect.`;
   else if (!fresh) why = "ALPHA is under the stop, but no second venue has a fresh quote. An absent vote cannot carry a sale — the contract calls this VenueUncorroborated.";
   else if (!withinBand) why = `ALPHA is under the stop, but BETA's quote is ${(diff / alpha * 100).toFixed(2)}% away — outside the 10% band. A dislocation only this venue prints is an anomaly, not a market (this is the recorded 13.66% control).`;
   else why = `ALPHA is under the stop and BETA corroborates it within ${(diff / alpha * 100).toFixed(2)}%. Fresh, agreeing, and under the stop: the callback asks the guard to sell, and the guard still re-checks this venue and the owner's floor.`;
