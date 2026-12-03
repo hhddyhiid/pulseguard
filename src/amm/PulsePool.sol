@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.29;
 
-import {ITestAsset} from "../interfaces/ITestAsset.sol";
-import {IPulsePool} from "../interfaces/IPulsePool.sol";
-import {PulseMath} from "../library/PulseMath.sol";
+import { ITestAsset } from "../interfaces/ITestAsset.sol";
+import { IPulsePool } from "../interfaces/IPulsePool.sol";
+import { PulseMath } from "../library/PulseMath.sol";
 
 /// @title PulsePool
 /// @notice A small constant-product venue (x*y=k, 0.30% fee) that publishes every reserve change.
@@ -39,20 +39,10 @@ contract PulsePool is IPulsePool {
     );
 
     event LiquidityAdded(
-        address indexed provider,
-        uint256 amount0,
-        uint256 amount1,
-        uint256 shares,
-        uint256 reserve0,
-        uint256 reserve1
+        address indexed provider, uint256 amount0, uint256 amount1, uint256 shares, uint256 reserve0, uint256 reserve1
     );
     event LiquidityRemoved(
-        address indexed provider,
-        uint256 amount0,
-        uint256 amount1,
-        uint256 shares,
-        uint256 reserve0,
-        uint256 reserve1
+        address indexed provider, uint256 amount0, uint256 amount1, uint256 shares, uint256 reserve0, uint256 reserve1
     );
 
     uint256 public constant MINIMUM_LIQUIDITY = 1_000;
@@ -109,12 +99,11 @@ contract PulsePool is IPulsePool {
     // ---------------------------------------------------------------------------------------------
 
     /// @notice Deposits both assets proportionally and mints LP shares.
-    function addLiquidity(
-        uint256 amount0Desired_,
-        uint256 amount1Desired_,
-        uint256 minShares_,
-        uint256 deadline_
-    ) external nonReentrant returns (uint256 shares_) {
+    function addLiquidity(uint256 amount0Desired_, uint256 amount1Desired_, uint256 minShares_, uint256 deadline_)
+        external
+        nonReentrant
+        returns (uint256 shares_)
+    {
         _checkDeadline(deadline_);
         if (amount0Desired_ == 0 || amount1Desired_ == 0) revert ZeroAmount();
 
@@ -246,9 +235,7 @@ contract PulsePool is IPulsePool {
     }
 
     function _safeTransfer(address token_, address to_, uint256 amount_) private {
-        if (!_callToken(token_, abi.encodeCall(ITestAsset.transfer, (to_, amount_)))) {
-            revert TransferFailed();
-        }
+        if (!_callToken(token_, abi.encodeCall(ITestAsset.transfer, (to_, amount_)))) revert TransferFailed();
     }
 
     function _safeTransferFrom(address token_, address from_, address to_, uint256 amount_) private {

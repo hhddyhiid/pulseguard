@@ -2,7 +2,7 @@
 
 pragma solidity ^0.8.29;
 
-import {IPayer} from "./IPayer.sol";
+import { IPayer } from "./IPayer.sol";
 
 /**
  * @title Interface for reactive contracts.
@@ -33,7 +33,10 @@ interface IReactive is IPayer {
     /// @param payload_ ABI-encoded transaction payload for the callback.
     /// @dev Make sure the `payload_` reserves its first argument as an `address` where the address of the calling contract will be injected for authentication purposes.
     event Callback(
-        uint256 indexed chainId_, address indexed contract_, uint64 indexed gasLimit_, bytes payload_
+        uint256 indexed chainId_,
+        address indexed contract_,
+        uint64 indexed gasLimit_,
+        bytes payload_
     );
 
     /// @notice Entry point for handling new event notifications.

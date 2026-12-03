@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.29;
 
-import {ITestAsset} from "../interfaces/ITestAsset.sol";
+import { ITestAsset } from "../interfaces/ITestAsset.sol";
 
 /// @title TestAsset
 /// @notice Minimal, dependency-free ERC-20 used for the two demo assets on a testnet.

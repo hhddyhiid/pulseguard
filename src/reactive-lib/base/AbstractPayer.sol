@@ -2,8 +2,8 @@
 
 pragma solidity ^0.8.29;
 
-import {IPayer} from "../interfaces/IPayer.sol";
-import {IPayable} from "../interfaces/IPayable.sol";
+import { IPayer } from "../interfaces/IPayer.sol";
+import { IPayable } from "../interfaces/IPayable.sol";
 
 /**
  * @title Abstract base contract for contracts needing to handle payments to the system contract or callback proxies.
@@ -31,7 +31,8 @@ abstract contract AbstractPayer is IPayer {
     }
 
     /// @inheritdoc IPayer
-    receive() external payable virtual {}
+    receive() virtual external payable {
+    }
 
     /// @notice Modifier for guarding the methods that may only be called by the service provider contract.
     modifier onlyServiceProvider() {
@@ -66,7 +67,7 @@ abstract contract AbstractPayer is IPayer {
         }
 
         if (amount_ > 0) {
-            (bool success,) = payable(recipient_).call{value: amount_}(new bytes(0));
+            (bool success,) = payable(recipient_).call{ value: amount_ }(new bytes(0));
 
             if (!success) {
                 revert TransferFailed();
