@@ -1,0 +1,1571 @@
+{
+ "generated": "2026-12-03",
+ "command": "FOUNDRY_PROFILE=mutants python3 script/mutants.py",
+ "profile": {
+  "fuzz_runs": 64,
+  "invariant_runs": 12,
+  "invariant_depth": 24
+ },
+ "total": 220,
+ "killed": 220,
+ "survived": 0,
+ "invalid": 0,
+ "skipped": 0,
+ "operators": {
+  "DELETE": 114,
+  "COND": 25,
+  "CONST": 26,
+  "BOUND": 19,
+  "ARITH": 20,
+  "RETURN": 16
+ },
+ "files": {
+  "src/guard/PositionGuard.sol": 93,
+  "src/reactive/PulseGuardReactive.sol": 107,
+  "src/library/PulseMath.sol": 8,
+  "src/amm/PulsePool.sol": 9,
+  "src/token/TestAsset.sol": 3
+ },
+ "results": [
+  {
+   "id": 1,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the user's absolute floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 2,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "refusing a fill under the absolute floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 3,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the destination-side confirmation of the stop",
+   "status": "KILLED"
+  },
+  {
+   "id": 4,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "refusing a quote above the stop",
+   "status": "KILLED"
+  },
+  {
+   "id": 5,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "recording the attempt",
+   "status": "KILLED"
+  },
+  {
+   "id": 6,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the attempt-id range",
+   "status": "KILLED"
+  },
+  {
+   "id": 7,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the bounded failure path after a reverted swap",
+   "status": "KILLED"
+  },
+  {
+   "id": 8,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "disarming the rule when it executes",
+   "status": "KILLED"
+  },
+  {
+   "id": 9,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the callback TTL",
+   "status": "KILLED"
+  },
+  {
+   "id": 10,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the quote-age check",
+   "status": "KILLED"
+  },
+  {
+   "id": 11,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the future-trigger check",
+   "status": "KILLED"
+  },
+  {
+   "id": 12,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "the pause on the callback path",
+   "status": "KILLED"
+  },
+  {
+   "id": 13,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: funding zero WETH",
+   "status": "KILLED"
+  },
+  {
+   "id": 14,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a paused guard refusing a new rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 15,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: arming a rule over zero WETH",
+   "status": "KILLED"
+  },
+  {
+   "id": 16,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the position-size ceiling",
+   "status": "KILLED"
+  },
+  {
+   "id": 17,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a zero stop price",
+   "status": "KILLED"
+  },
+  {
+   "id": 18,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the accepted-slippage window",
+   "status": "KILLED"
+  },
+  {
+   "id": 19,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: one live rule per user",
+   "status": "KILLED"
+  },
+  {
+   "id": 20,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the active-rule cap",
+   "status": "KILLED"
+  },
+  {
+   "id": 21,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: arming above the free escrow",
+   "status": "KILLED"
+  },
+  {
+   "id": 22,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: refusing a rule the venue prices at zero",
+   "status": "KILLED"
+  },
+  {
+   "id": 23,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: an absolute floor the venue cannot pay",
+   "status": "KILLED"
+  },
+  {
+   "id": 24,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: cancelling a rule that is not live",
+   "status": "KILLED"
+  },
+  {
+   "id": 25,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: disarming the rule on cancel",
+   "status": "KILLED"
+  },
+  {
+   "id": 26,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: freeing the rule slot on cancel",
+   "status": "KILLED"
+  },
+  {
+   "id": 27,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: announcing a rule that never existed",
+   "status": "KILLED"
+  },
+  {
+   "id": 28,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: announcing after the escrow is gone",
+   "status": "KILLED"
+  },
+  {
+   "id": 29,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the per-address sync cooldown",
+   "status": "KILLED"
+  },
+  {
+   "id": 30,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: recording a sync",
+   "status": "KILLED"
+  },
+  {
+   "id": 31,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: withdrawing zero",
+   "status": "KILLED"
+  },
+  {
+   "id": 32,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: escrow held by a live rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 33,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the pause on the callback path",
+   "status": "KILLED"
+  },
+  {
+   "id": 34,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a callback for a rule that is not live",
+   "status": "KILLED"
+  },
+  {
+   "id": 35,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the rule-version binding",
+   "status": "KILLED"
+  },
+  {
+   "id": 36,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the attempt-id range",
+   "status": "KILLED"
+  },
+  {
+   "id": 37,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a decision from the future",
+   "status": "KILLED"
+  },
+  {
+   "id": 38,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the callback TTL",
+   "status": "KILLED"
+  },
+  {
+   "id": 39,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a price observation from the future",
+   "status": "KILLED"
+  },
+  {
+   "id": 40,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the quote-age check",
+   "status": "KILLED"
+  },
+  {
+   "id": 41,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: recording the attempt id",
+   "status": "KILLED"
+  },
+  {
+   "id": 42,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: refusing a quote above the stop",
+   "status": "KILLED"
+  },
+  {
+   "id": 43,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the unset-venue refusal",
+   "status": "KILLED"
+  },
+  {
+   "id": 44,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the unpriceable-venue refusal",
+   "status": "KILLED"
+  },
+  {
+   "id": 45,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the venue's own confirmation of the stop",
+   "status": "KILLED"
+  },
+  {
+   "id": 46,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the no-liquidity refusal",
+   "status": "KILLED"
+  },
+  {
+   "id": 47,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the absolute floor at execution time",
+   "status": "KILLED"
+  },
+  {
+   "id": 48,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: disarming a rule that executed",
+   "status": "KILLED"
+  },
+  {
+   "id": 49,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: keeping the rule armed after a failed swap",
+   "status": "KILLED"
+  },
+  {
+   "id": 50,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: counting a failed swap as an attempt",
+   "status": "KILLED"
+  },
+  {
+   "id": 51,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the bounded failure path",
+   "status": "KILLED"
+  },
+  {
+   "id": 52,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: freeing the rule slot after a sale",
+   "status": "KILLED"
+  },
+  {
+   "id": 53,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a failed payout reverting the sale",
+   "status": "KILLED"
+  },
+  {
+   "id": 54,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: releasing the slot of an ended rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 55,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: an empty venue is unpriced",
+   "status": "KILLED"
+  },
+  {
+   "id": 56,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: the preview floor carrying the absolute floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 57,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: binding the venue to this pair",
+   "status": "KILLED"
+  },
+  {
+   "id": 58,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "DELETE",
+   "mutant": "guard: a USDC side with unusable decimals",
+   "status": "KILLED"
+  },
+  {
+   "id": 59,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "COND",
+   "mutant": "the rule-version binding",
+   "status": "KILLED"
+  },
+  {
+   "id": 60,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "COND",
+   "mutant": "guard: the half-depth ceiling itself",
+   "status": "KILLED"
+  },
+  {
+   "id": 61,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "COND",
+   "mutant": "guard: arming the rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 62,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "COND",
+   "mutant": "guard: the highest of the three floors",
+   "status": "KILLED"
+  },
+  {
+   "id": 63,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "COND",
+   "mutant": "guard: a rule that ends is disarmed",
+   "status": "KILLED"
+  },
+  {
+   "id": 64,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "COND",
+   "mutant": "guard: which side of the venue is WETH",
+   "status": "KILLED"
+  },
+  {
+   "id": 65,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: storing the user's tolerance",
+   "status": "KILLED"
+  },
+  {
+   "id": 66,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: storing the user's absolute floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 67,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the venue spot price scale",
+   "status": "KILLED"
+  },
+  {
+   "id": 68,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the slippage ceiling",
+   "status": "KILLED"
+  },
+  {
+   "id": 69,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the callback TTL",
+   "status": "KILLED"
+  },
+  {
+   "id": 70,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the quote-age window",
+   "status": "KILLED"
+  },
+  {
+   "id": 71,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the attempt budget",
+   "status": "KILLED"
+  },
+  {
+   "id": 72,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the active-rule cap",
+   "status": "KILLED"
+  },
+  {
+   "id": 73,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "CONST",
+   "mutant": "guard: the sync cooldown",
+   "status": "KILLED"
+  },
+  {
+   "id": 74,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "duplicate-attempt rejection",
+   "status": "KILLED"
+  },
+  {
+   "id": 75,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "the exact withdrawal bound",
+   "status": "KILLED"
+  },
+  {
+   "id": 76,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "guard: the exact withdrawal bound",
+   "status": "KILLED"
+  },
+  {
+   "id": 77,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "guard: the last attempt id the mirror may issue",
+   "status": "KILLED"
+  },
+  {
+   "id": 78,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "guard: a redelivered attempt id",
+   "status": "KILLED"
+  },
+  {
+   "id": 79,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "guard: a fill exactly at the absolute floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 80,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "BOUND",
+   "mutant": "guard: the fifth refusal ending the rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 81,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "the quote-relative slippage floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 82,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "debiting the seller's escrow",
+   "status": "KILLED"
+  },
+  {
+   "id": 83,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "the depth limit on a position",
+   "status": "KILLED"
+  },
+  {
+   "id": 84,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "guard: the depth limit on a position",
+   "status": "KILLED"
+  },
+  {
+   "id": 85,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "guard: the rule version the mirror reads",
+   "status": "KILLED"
+  },
+  {
+   "id": 86,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "guard: the active-rule counter",
+   "status": "KILLED"
+  },
+  {
+   "id": 87,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "guard: debiting a withdrawal",
+   "status": "KILLED"
+  },
+  {
+   "id": 88,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "guard: the quote-relative slippage floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 89,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "ARITH",
+   "mutant": "guard: one refusal, one attempt",
+   "status": "KILLED"
+  },
+  {
+   "id": 90,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "RETURN",
+   "mutant": "raising the reactive floor to the local one",
+   "status": "KILLED"
+  },
+  {
+   "id": 91,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "RETURN",
+   "mutant": "guard: free balance equals the escrow",
+   "status": "KILLED"
+  },
+  {
+   "id": 92,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "RETURN",
+   "mutant": "guard: raising the reactive floor to the local one",
+   "status": "KILLED"
+  },
+  {
+   "id": 93,
+   "file": "src/guard/PositionGuard.sol",
+   "operator": "RETURN",
+   "mutant": "guard: reading the WETH reserve",
+   "status": "KILLED"
+  },
+  {
+   "id": 94,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "the anomaly veto",
+   "status": "KILLED"
+  },
+  {
+   "id": 95,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "the quorum requirement",
+   "status": "KILLED"
+  },
+  {
+   "id": 96,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "the freshness of a mirrored venue quote",
+   "status": "KILLED"
+  },
+  {
+   "id": 97,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the destination slippage ceiling",
+   "status": "KILLED"
+  },
+  {
+   "id": 98,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the one-shot destination",
+   "status": "KILLED"
+  },
+  {
+   "id": 99,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the slippage ceiling on the setter",
+   "status": "KILLED"
+  },
+  {
+   "id": 100,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the callback gas floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 101,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a venue registered twice",
+   "status": "KILLED"
+  },
+  {
+   "id": 102,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the USDC scale window",
+   "status": "KILLED"
+  },
+  {
+   "id": 103,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: removing the execution venue",
+   "status": "KILLED"
+  },
+  {
+   "id": 104,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an execution venue on another chain",
+   "status": "KILLED"
+  },
+  {
+   "id": 105,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the one-shot execution venue",
+   "status": "KILLED"
+  },
+  {
+   "id": 106,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a venue committed before the destination",
+   "status": "KILLED"
+  },
+  {
+   "id": 107,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: doing nothing while paused",
+   "status": "KILLED"
+  },
+  {
+   "id": 108,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an already-applied log",
+   "status": "KILLED"
+  },
+  {
+   "id": 109,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a V2 payload with set high bits",
+   "status": "KILLED"
+  },
+  {
+   "id": 110,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a venue with an empty side",
+   "status": "KILLED"
+  },
+  {
+   "id": 111,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a reserve above the arithmetic ceiling",
+   "status": "KILLED"
+  },
+  {
+   "id": 112,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the same price republished later",
+   "status": "KILLED"
+  },
+  {
+   "id": 113,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a wild origin timestamp",
+   "status": "KILLED"
+  },
+  {
+   "id": 114,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an unusable tolerance in a registration",
+   "status": "KILLED"
+  },
+  {
+   "id": 115,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a rule with no size or no stop",
+   "status": "KILLED"
+  },
+  {
+   "id": 116,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a rule too large to price",
+   "status": "KILLED"
+  },
+  {
+   "id": 117,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a rule version of zero",
+   "status": "KILLED"
+  },
+  {
+   "id": 118,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an older registration arriving late",
+   "status": "KILLED"
+  },
+  {
+   "id": 119,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a re-announcement of the tracked version",
+   "status": "KILLED"
+  },
+  {
+   "id": 120,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: reviving a settled version",
+   "status": "KILLED"
+  },
+  {
+   "id": 121,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the rule-table cap",
+   "status": "KILLED"
+  },
+  {
+   "id": 122,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an abandoning rule's slot",
+   "status": "KILLED"
+  },
+  {
+   "id": 123,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: re-arming after a refusal",
+   "status": "KILLED"
+  },
+  {
+   "id": 124,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an end-of-rule event naming version zero",
+   "status": "KILLED"
+  },
+  {
+   "id": 125,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a stale end-of-rule event",
+   "status": "KILLED"
+  },
+  {
+   "id": 126,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the NO_ACTIVE_RULE reason",
+   "status": "KILLED"
+  },
+  {
+   "id": 127,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: no decision without a guard and a venue",
+   "status": "KILLED"
+  },
+  {
+   "id": 128,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: no decision without a price",
+   "status": "KILLED"
+  },
+  {
+   "id": 129,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: no decision without corroboration",
+   "status": "KILLED"
+  },
+  {
+   "id": 130,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an empty rule table",
+   "status": "KILLED"
+  },
+  {
+   "id": 131,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: stopping the walk when a slot is freed",
+   "status": "KILLED"
+  },
+  {
+   "id": 132,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: the cooldown between attempts",
+   "status": "KILLED"
+  },
+  {
+   "id": 133,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: re-arming when the price recovers",
+   "status": "KILLED"
+  },
+  {
+   "id": 134,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: spending an attempt that could not be priced",
+   "status": "KILLED"
+  },
+  {
+   "id": 135,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a sale that would fill the pool",
+   "status": "KILLED"
+  },
+  {
+   "id": 136,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a quote with no depth behind it",
+   "status": "KILLED"
+  },
+  {
+   "id": 137,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a stale venue quote",
+   "status": "KILLED"
+  },
+  {
+   "id": 138,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: a venue clock running ahead",
+   "status": "KILLED"
+  },
+  {
+   "id": 139,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: an empty venue",
+   "status": "KILLED"
+  },
+  {
+   "id": 140,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "DELETE",
+   "mutant": "reactive: reporting the diverging venue",
+   "status": "KILLED"
+  },
+  {
+   "id": 141,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "marking a disagreeing venue as a block",
+   "status": "KILLED"
+  },
+  {
+   "id": 142,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the Uniswap-V2 sync shape",
+   "status": "KILLED"
+  },
+  {
+   "id": 143,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: telling the three log shapes apart",
+   "status": "KILLED"
+  },
+  {
+   "id": 144,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: a guard event from another chain",
+   "status": "KILLED"
+  },
+  {
+   "id": 145,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: a venue log from another chain",
+   "status": "KILLED"
+  },
+  {
+   "id": 146,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: which raw side is USDC",
+   "status": "KILLED"
+  },
+  {
+   "id": 147,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: a mirrored rule is armed, not pending",
+   "status": "KILLED"
+  },
+  {
+   "id": 148,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: a pending rule's slot",
+   "status": "KILLED"
+  },
+  {
+   "id": 149,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: an answer to an older attempt",
+   "status": "KILLED"
+  },
+  {
+   "id": 150,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: an untracked end-of-rule event",
+   "status": "KILLED"
+  },
+  {
+   "id": 151,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: an ignored callback for another version",
+   "status": "KILLED"
+  },
+  {
+   "id": 152,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: a rule armed above the price",
+   "status": "KILLED"
+  },
+  {
+   "id": 153,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the abandoning window",
+   "status": "KILLED"
+  },
+  {
+   "id": 154,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the acknowledged abandon path",
+   "status": "KILLED"
+  },
+  {
+   "id": 155,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the tighter of the two tolerances",
+   "status": "KILLED"
+  },
+  {
+   "id": 156,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the pending state after firing",
+   "status": "KILLED"
+  },
+  {
+   "id": 157,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the agreeing vote requirement",
+   "status": "KILLED"
+  },
+  {
+   "id": 158,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "COND",
+   "mutant": "reactive: the disagreeing venue in the status view",
+   "status": "KILLED"
+  },
+  {
+   "id": 159,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the Sync payload length",
+   "status": "KILLED"
+  },
+  {
+   "id": 160,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the RuleRegistered payload length",
+   "status": "KILLED"
+  },
+  {
+   "id": 161,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: a new version's fresh attempt budget",
+   "status": "KILLED"
+  },
+  {
+   "id": 162,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: a new version's decision numbering",
+   "status": "KILLED"
+  },
+  {
+   "id": 163,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: carrying the user's absolute floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 164,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: carrying the user's tolerance",
+   "status": "KILLED"
+  },
+  {
+   "id": 165,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the two answer payload lengths",
+   "status": "KILLED"
+  },
+  {
+   "id": 166,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the cooldown after a refusal",
+   "status": "KILLED"
+  },
+  {
+   "id": 167,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the end-of-rule payload lengths",
+   "status": "KILLED"
+  },
+  {
+   "id": 168,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: which word carries the nonce",
+   "status": "KILLED"
+  },
+  {
+   "id": 169,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the rule-table size",
+   "status": "KILLED"
+  },
+  {
+   "id": 170,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the venue-table size",
+   "status": "KILLED"
+  },
+  {
+   "id": 171,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the retry cooldown",
+   "status": "KILLED"
+  },
+  {
+   "id": 172,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the delivery-attempt budget",
+   "status": "KILLED"
+  },
+  {
+   "id": 173,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the venue-deviation band",
+   "status": "KILLED"
+  },
+  {
+   "id": 174,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "CONST",
+   "mutant": "reactive: the tolerated origin-clock lead",
+   "status": "KILLED"
+  },
+  {
+   "id": 175,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: the venue cap",
+   "status": "KILLED"
+  },
+  {
+   "id": 176,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: a venue fee of 100%",
+   "status": "KILLED"
+  },
+  {
+   "id": 177,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: a late log rolling the mirror back",
+   "status": "KILLED"
+  },
+  {
+   "id": 178,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: a newer version ending while an older holds the slot",
+   "status": "KILLED"
+  },
+  {
+   "id": 179,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: a truncated RuleFailed payload",
+   "status": "KILLED"
+  },
+  {
+   "id": 180,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: the per-reaction work budget",
+   "status": "KILLED"
+  },
+  {
+   "id": 181,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: the delivery-attempt budget",
+   "status": "KILLED"
+  },
+  {
+   "id": 182,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: the abandon-request budget",
+   "status": "KILLED"
+  },
+  {
+   "id": 183,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "BOUND",
+   "mutant": "reactive: giving up after the last abandon try",
+   "status": "KILLED"
+  },
+  {
+   "id": 184,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: the cursor advancing past a fired rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 185,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: one abandon request at a time",
+   "status": "KILLED"
+  },
+  {
+   "id": 186,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: simulating the second sale's depth",
+   "status": "KILLED"
+  },
+  {
+   "id": 187,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: simulating the USDC that leaves the venue",
+   "status": "KILLED"
+  },
+  {
+   "id": 188,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: numbering a decision from one",
+   "status": "KILLED"
+  },
+  {
+   "id": 189,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: the fire counter",
+   "status": "KILLED"
+  },
+  {
+   "id": 190,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "ARITH",
+   "mutant": "reactive: the corroboration band",
+   "status": "KILLED"
+  },
+  {
+   "id": 191,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "the corroboration band",
+   "status": "KILLED"
+  },
+  {
+   "id": 192,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "the floor handed to the destination chain",
+   "status": "KILLED"
+  },
+  {
+   "id": 193,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: remembering when the venue published",
+   "status": "KILLED"
+  },
+  {
+   "id": 194,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: a payload that carries no time",
+   "status": "KILLED"
+  },
+  {
+   "id": 195,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: remembering the version of a removed rule",
+   "status": "KILLED"
+  },
+  {
+   "id": 196,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: recording the ignored callback as a cancellation",
+   "status": "KILLED"
+  },
+  {
+   "id": 197,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: carrying the price's own observation time",
+   "status": "KILLED"
+  },
+  {
+   "id": 198,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: recording the attempt that was issued",
+   "status": "KILLED"
+  },
+  {
+   "id": 199,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: the telemetry floor",
+   "status": "KILLED"
+  },
+  {
+   "id": 200,
+   "file": "src/reactive/PulseGuardReactive.sol",
+   "operator": "RETURN",
+   "mutant": "reactive: addressing the callback to the guard",
+   "status": "KILLED"
+  },
+  {
+   "id": 201,
+   "file": "src/library/PulseMath.sol",
+   "operator": "DELETE",
+   "mutant": "math: an input above the reserve ceiling",
+   "status": "KILLED"
+  },
+  {
+   "id": 202,
+   "file": "src/library/PulseMath.sol",
+   "operator": "DELETE",
+   "mutant": "math: pricing an empty reserve",
+   "status": "KILLED"
+  },
+  {
+   "id": 203,
+   "file": "src/library/PulseMath.sol",
+   "operator": "CONST",
+   "mutant": "math: the price scale",
+   "status": "KILLED"
+  },
+  {
+   "id": 204,
+   "file": "src/library/PulseMath.sol",
+   "operator": "BOUND",
+   "mutant": "math: a fee of exactly 100%",
+   "status": "KILLED"
+  },
+  {
+   "id": 205,
+   "file": "src/library/PulseMath.sol",
+   "operator": "BOUND",
+   "mutant": "math: the small-value square root",
+   "status": "KILLED"
+  },
+  {
+   "id": 206,
+   "file": "src/library/PulseMath.sol",
+   "operator": "ARITH",
+   "mutant": "math: the fee taken from the input",
+   "status": "KILLED"
+  },
+  {
+   "id": 207,
+   "file": "src/library/PulseMath.sol",
+   "operator": "ARITH",
+   "mutant": "math: the constant-product denominator",
+   "status": "KILLED"
+  },
+  {
+   "id": 208,
+   "file": "src/library/PulseMath.sol",
+   "operator": "RETURN",
+   "mutant": "math: shrinking an amount by slippage",
+   "status": "KILLED"
+  },
+  {
+   "id": 209,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "DELETE",
+   "mutant": "pool: the swap deadline",
+   "status": "KILLED"
+  },
+  {
+   "id": 210,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "DELETE",
+   "mutant": "pool: a deadline too far ahead",
+   "status": "KILLED"
+  },
+  {
+   "id": 211,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "DELETE",
+   "mutant": "pool: a swap with no output",
+   "status": "KILLED"
+  },
+  {
+   "id": 212,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "DELETE",
+   "mutant": "pool: the minimum on a liquidity removal",
+   "status": "KILLED"
+  },
+  {
+   "id": 213,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "DELETE",
+   "mutant": "pool: liquidity above the reserve ceiling",
+   "status": "KILLED"
+  },
+  {
+   "id": 214,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "COND",
+   "mutant": "pool: which token a swap pays out",
+   "status": "KILLED"
+  },
+  {
+   "id": 215,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "BOUND",
+   "mutant": "pool: a fill exactly at the minimum",
+   "status": "KILLED"
+  },
+  {
+   "id": 216,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "ARITH",
+   "mutant": "pool: rounding a deposit up",
+   "status": "KILLED"
+  },
+  {
+   "id": 217,
+   "file": "src/amm/PulsePool.sol",
+   "operator": "RETURN",
+   "mutant": "pool: which reserves a swap quotes",
+   "status": "KILLED"
+  },
+  {
+   "id": 218,
+   "file": "src/token/TestAsset.sol",
+   "operator": "DELETE",
+   "mutant": "token: spending more than the allowance",
+   "status": "KILLED"
+  },
+  {
+   "id": 219,
+   "file": "src/token/TestAsset.sol",
+   "operator": "DELETE",
+   "mutant": "token: transferring more than the balance",
+   "status": "KILLED"
+  },
+  {
+   "id": 220,
+   "file": "src/token/TestAsset.sol",
+   "operator": "ARITH",
+   "mutant": "token: debiting an allowance",
+   "status": "KILLED"
+  }
+ ]
+}

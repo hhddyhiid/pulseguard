@@ -1,6 +1,6 @@
 # PulseGuard — a cross-chain stop-loss that will not act on a single venue's price
 
-[![tests](https://img.shields.io/badge/tests-159%20passing%20%C2%B7%2025%2F25%20mutants-2bd4a4)](#3-deployed-addresses)
+[![tests](https://img.shields.io/badge/tests-159%20passing%20%C2%B7%20220%2F220%20mutants-2bd4a4)](#3-deployed-addresses)
 [![CI](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml/badge.svg)](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml)
 [![Sourcify](https://img.shields.io/badge/Sourcify-5%2F5%20deployed%20contracts-2bd4a4)](#3-deployed-addresses)
 [![record](https://img.shields.io/badge/record-3%20payments%20%C2%B7%202%20refusals-6ee7ff)](https://check.amerb.com/pulseguard/dashboard/)
@@ -51,6 +51,14 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 > Before trusting the badge? [`docs/SECURITY.md`](docs/SECURITY.md) lists every attack the design answers, the test
 > and mutant that proves it, and the limits that remain.
 
+## Judge it in three steps (under four minutes)
+
+| | Step | What to open or run | What you should see |
+| --- | --- | --- | --- |
+| **1** | **The code at the address is this code** | [PositionGuard on Sourcify](https://repo.sourcify.dev/84532/0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4) · [the reactive contract](https://repo.sourcify.dev/5318007/0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539) · [all five, §3](#3-deployed-addresses) | 5 of 5 deployed contracts verified on 2026-12-03 — 3 exact matches (creation and runtime, metadata included) and 2 bytecode matches for the two test tokens; the address, the compiler settings and the source on one page |
+| **2** | **Every rule is proved twice: by a test, then by breaking the code** | `git clone https://github.com/hhddyhiid/pulseguard && cd pulseguard`<br>`forge test -vv`<br>`python3 script/mutants.py` | **159 tests pass** (directed, 7 fuzzed properties, 5 handler-based invariants) and **220 single-point mutants, 220 killed, 0 survived** across six operators, one decision per mutant. A survivor, a skip or a compile error makes the script exit non-zero, and the CI badge above runs exactly these two commands |
+| **3** | **The decision itself is interactive** | <https://check.amerb.com/pulseguard/dashboard/#sandbox> | §04 of the dashboard: drag the execution venue's price between 1,700 and 2,700 mUSDC/WETH. Between the stop and ±10% of the corroborating venue the sale is admitted; pushed outside the band — or left with no second quote — the quorum refuses and reports `VenueAnomaly` instead of selling |
+
 ## Where each criterion is evidenced
 
 | Criterion | What is on this deployment, and where to check it |
@@ -58,7 +66,7 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 | **Execution** | **3 automatic payments** (4,522.27 + 3,585.79 + 5,738.15 = **13,846.21 mUSDC**) and **2 on-chain refusals**, each with its origin trade, its Lasna decision and its Base outcome linked in §4. The hosted dashboard replays each one step by step; the 103-second cut walks the fastest. |
 | **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
 | **Usefulness** | A position leaves **0.80–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a single venue pushed away from the market produces **no callback at all**. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
-| **Craft** | **159 tests** (`forge test`: directed, fuzzed and invariant), **25 of 25 mutants killed** (`script/mutants.py`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
+| **Craft** | **159 tests** (`forge test`: directed, fuzzed and invariant), **220 of 220 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
 
 ```
 Base Sepolia (200 ms blocks)         Reactive Lasna (1 s, instant finality)   Base Sepolia
@@ -80,7 +88,7 @@ BETA pool: second venue     ─log─▶  requires another venue to agree,      
 | Automatic payments | **3** — 4,522.27 mUSDC · 3,585.79 mUSDC · 5,738.15 mUSDC, **13,846.21 mUSDC in total**, each paid to its own owner |
 | End-to-end latency | **1.00 s / 1.20 s / 0.80 s** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
 | Refusals | **2** — control-single-venue · v4-floor-refusal; nothing was sold in either, and both are on chain |
-| Tests | **159 passing** / 0 failing (`forge test`): directed, 7 fuzzed properties and 5 handler-based invariants; plus 25/25 mutants killed |
+| Tests | **159 passing** / 0 failing (`forge test`): directed, 7 fuzzed properties and 5 handler-based invariants; plus **220/220 mutants killed** (six operators: delete, condition, constant, boundary, arithmetic, return) |
 <!-- run:status:end -->
 
 The same loop was measured on the two earlier deployments too: six Base blocks, **1.20 s** (`docs/run4/`'s
@@ -115,6 +123,28 @@ the venue genuinely crashed, but it pays less than the floor that rule's owner w
 the stop stays armed, and its owner cancels it afterwards. `ops/run_record.py` re-reads every hash above from
 the node and checks the event each row rests on before this table is printed.
 <!-- run:outcomes:end -->
+
+### The three timestamps behind each payment — and the one leg that is not measurable
+
+Every figure is read from the block headers themselves, not from an explorer page, and `ops/latency.py`
+re-derives each leg by content (the Lasna transaction must embed the origin hash; the Base transaction must
+carry the exact `protect(...)` payload Lasna asked for).
+
+| Rule | Origin · Base Sepolia | Origin published (HKT) | Decision · Lasna | Lasna block time (HKT) | Payment · Base Sepolia | Payment published (HKT) | Origin → payment |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| v1-first-rule | block 65,208,154 · [`0x26f6…e291`](https://base-sepolia.blockscout.com/tx/0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291) | 2026-11-29 22:44:59.600 | block 9,543,237 · [`0x3d80…1b36`](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) | 22:44:58 | block 65,208,159 · [`0xfd7e…f786`](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) | 22:45:00.600 | **1,000 ms** (5 blocks × 200 ms) |
+| v2-warm-market | block 65,349,116 · [`0x60d7…aed2`](https://base-sepolia.blockscout.com/tx/0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2) | 2026-11-30 06:34:52.000 | block 9,569,251 · [`0x67dd…d17e`](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) | 06:34:51 | block 65,349,122 · [`0xa12a…a779`](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) | 06:34:53.200 | **1,200 ms** (6 blocks × 200 ms) |
+| v3-deeper-crash | block 65,351,928 · [`0xba50…7b43`](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) | 2026-11-30 06:44:14.400 | block 9,569,762 · [`0xf873…d189`](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) | 06:44:13 | block 65,351,932 · [`0x20d1…f04c`](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) | 06:44:15.200 | **800 ms** (4 blocks × 200 ms) |
+
+**What the middle column is, and what it is not.** The origin and payment times are the two Base Sepolia block
+headers' own `timestampMs` fields; the difference between them — 1,000 / 1,200 / 800 ms — is the only interval
+this project claims, and the block distance (5 / 6 / 4 blocks at 200 ms) is recorded beside it as an independent
+check. The Lasna column is that block's own header time, printed as the chain recorded it: it is second-granular
+and it runs 1.0–1.6 s *behind* Base's clock, which is exactly why the relay leg (origin block → Lasna execution)
+and the delivery leg (Lasna decision → payment block) are **not** subtracted here. Any per-hop figure derived
+from these three stamps would be a story about clock skew, not about speed. The claim stays at what two
+independent ledgers can prove: the position left 0.80–1.20 s after the venue published the price that crossed
+the stop.
 
 A chronological index of every deployment this repository has made — and how each interval was measured — is in
 [`docs/RECORD.md`](docs/RECORD.md).
@@ -404,9 +434,10 @@ src/reactive/PulseGuardReactive.sol  the brain: mirror, prices, rules, attempts,
 src/library/PulseMath.sol            closed-form price and swap maths, bounded
 src/reactive-lib/                    thin interfaces + AbstractReactive/AbstractCallback/Payer
 test/                                159 tests (forge): directed, fuzz, invariants
+script/mutants.py                   220 single-point mutants, applied one at a time, all killed
 ops/                                 deploy, local demo, latency, chain audit, README fill, video, test report
-dashboard/                           static page that reads both chains over public RPC
-docs/                                architecture, judge guide, submission text, earlier runs
+dashboard/                           static page that reads both chains over public RPC, including the quorum sandbox
+docs/                                architecture, judge guide, mutant catalogue, submission text, earlier runs
 ```
 
 A read-only dashboard that queries both chains over public RPC is served at

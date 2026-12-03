@@ -48,10 +48,14 @@ clearest single witness. `M` marks a rule also covered by the mutation sweep in 
 
 - **159 tests**: 147 directed/unit/integration, 7 fuzzed properties (256 runs each in the default profile) and
   5 handler-based invariants (`GuardInvariant.t.sol`, fuzzer-chosen action order).
-- **25 mutants, 25 killed** (`python3 script/mutants.py`). Each mutant removes one rule — the absolute floor,
-  the quorum, the anomaly veto, the duplicate check, the TTL, the escrow debit, the pause — and the suite must
-  notice. A mutant that survives is a hole, and the script exits non-zero. A mutant that fails to compile is
-  reported as invalid, never counted as killed.
+- **220 mutants, 220 killed, 0 survived** (`python3 script/mutants.py`, catalogue in `docs/MUTANTS.md`).
+  Each mutant is a single-point change to one decision — the absolute floor, the quorum, the anomaly veto, the
+  duplicate check, the TTL, the escrow debit, the pause, the pool arithmetic, the token's own allowance — in one
+  of six operators (deleted check, inverted condition, changed constant, moved boundary, changed arithmetic,
+  replaced return value), applied by hand so every entry names a rule a reader can point at in the source. The
+  suite must notice every one. A mutant that survives is a hole, a mutant that does not compile is reported as
+  invalid, and a mutant whose needle no longer matches is reported as skipped — none of the three is ever
+  counted as killed, and any of them makes the script exit non-zero.
 - The invariants are the part that is hard to fake: they assert properties over *every* action order, not the
   ones we thought of. `invariant_escrowEqualsRecordedBalance` (no WETH appears or leaves except through the
   user's own paths), `invariant_onePayoutPerVersion`, `invariant_neverPaysBelowUserFloor`,
