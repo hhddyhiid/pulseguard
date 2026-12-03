@@ -208,7 +208,7 @@ def main():
         alpha = deploy("amm/PulsePool", usdc, weth, 30)
         beta = deploy("amm/PulsePool", usdc, weth, 30)
         reactive = deploy("reactive/PulseGuardReactive", DEPLOYER, value=int(0.1 * 1e18))
-        guard = deploy("guard/PositionGuard", PROXY, reactive, weth, usdc, alpha, value=int(0.01 * 1e18))
+        guard = deploy("guard/PositionGuard", PROXY, reactive, weth, usdc, alpha, beta, value=int(0.01 * 1e18))
         print(f"PulseGuardReactive {reactive}")
         print(f"PositionGuard      {guard}")
         print(f"ALPHA pool         {alpha}")

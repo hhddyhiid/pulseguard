@@ -59,6 +59,11 @@ contract PulsePool is IPulsePool {
 
     uint256 public override reserve0;
     uint256 public override reserve1;
+    /// @notice When this pool last published a price, in the chain's own clock.
+    /// @dev The venue's testimony at delivery time: a comparison quote that nobody has refreshed for minutes
+    ///      is a weaker witness than one published seconds ago, and the destination chain can only tell the
+    ///      difference if the pool says *when* it last quoted. Every reserve change stamps it.
+    uint64 public override lastSyncAt;
     uint256 public totalSupply;
     mapping(address => uint256) public balanceOf;
 
@@ -143,6 +148,7 @@ contract PulsePool is IPulsePool {
         // push the pool into a state where a later swap reverts on arithmetic it cannot influence.
         if (reserve0 > PulseMath.MAX_RESERVE || reserve1 > PulseMath.MAX_RESERVE) revert ReserveTooLarge();
 
+        lastSyncAt = uint64(block.timestamp);
         emit LiquidityAdded(msg.sender, amount0, amount1, shares_, reserve0, reserve1);
         emit Sync(reserve0, reserve1, block.timestamp);
     }
@@ -171,6 +177,7 @@ contract PulsePool is IPulsePool {
         _safeTransfer(token0, msg.sender, amount0);
         _safeTransfer(token1, msg.sender, amount1);
 
+        lastSyncAt = uint64(block.timestamp);
         emit LiquidityRemoved(msg.sender, amount0, amount1, shares_, reserve0, reserve1);
         emit Sync(reserve0, reserve1, block.timestamp);
     }
@@ -211,6 +218,7 @@ contract PulsePool is IPulsePool {
             reserve1 = newReserveIn;
         }
 
+        lastSyncAt = uint64(block.timestamp);
         emit Swap(msg.sender, tokenIn_, amountIn_, amountOut_, reserve0, reserve1, block.timestamp);
         emit Sync(reserve0, reserve1, block.timestamp);
     }

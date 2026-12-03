@@ -1,87 +1,75 @@
 {
-  "alpha_liquidity": "0xb480c59ba0b4ea5ed3fe4205ebb88f096cc144d3b57af81652510d3e514fb59b",
-  "alpha_pool": "0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7",
-  "base_usdc": "0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd",
-  "base_weth": "0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed",
-  "beta_liquidity": "0x4e95d322985342b61c99ac9ca48dfc34fe9d3de2fa1f444d3038cffb0978f777",
-  "beta_pool": "0xD36fe7b165e09842A721Ab025a9259F39F22665a",
-  "callback_gas_limit": "0xaf989bd9153b702c2aef9a8ed624d5766e32bc83c7949c9a2b10eb3b81df9ef8",
-  "controlRuns": [
+  "alpha_liquidity": "0x1ec17cc37e05d463eb19c1cf9a92db509cc3810262db001dac594c8c43015c13",
+  "alpha_pool": "0x06eF45976A98F943370CAa3ECD997ebc3e3d0ba2",
+  "base_usdc": "0x20A510b083727E3b49ac2114247ffE429DB6e940",
+  "base_weth": "0xb1A1bb0FA94976dc0D49e7930157471Fd218F51d",
+  "beta_liquidity": "0x4f5b63161da5df032341254a33da3906bf82506f86c86d20b95f0e99df06ddc1",
+  "beta_pool": "0xDa98452b24DDdA3978d5370C4cbcADf0C86a399e",
+  "callback_gas_limit": "0x1b348e09aa49e22fbea2216fd08a437dc80a9624717a0c9e8e1f67d430635a2a",
+  "callback_gas_limit_value": 250000,
+  "corroborationRuns": [
     {
-      "alphaPrice": 2199393214091441969519,
-      "alphaRestored": 2499534653303533795442,
-      "amountWeth": 2000000000000000000,
-      "anomaly": {
-        "block": 9543182,
-        "namedPool": "0xD36fe7b165e09842A721Ab025a9259F39F22665a",
-        "originTx": "0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646",
-        "price": 2500000000000000000000,
-        "referencePrice": 2199393214091441969519,
-        "tx": "0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7"
-      },
-      "betaPrice": 2500000000000000000000,
-      "deviationBps": 1366,
-      "deviationDenominator": "ALPHA (the execution venue), as the contract measures it",
-      "effectiveFloor": 4280118056,
-      "feeBps": 30,
-      "firesAfter": 0,
-      "firesBefore": 0,
-      "firesFinal": 0,
-      "guardWouldFill": true,
-      "pool": "0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7",
-      "resolved": "no callback",
-      "step": "alpha dislocation",
-      "stopPrice": 2400000000000000000000,
-      "tx": "0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646",
-      "wouldPay": 4285412890
+      "amountIn": 2000000000000000000,
+      "amountOut": 4522992529,
+      "attemptId": 2,
+      "crashBlock": 67081732,
+      "crashTs": 1796338215,
+      "crashTx": "0xe72c6f8ce59d92a672278397b06b88685bb9c0f97fd1a291b03fb60890cb4d8c",
+      "deliverySeconds": 1,
+      "lostBlock": 67081739,
+      "lostComparisonAge": 330,
+      "lostComparisonPrice": 2500000000000000000000,
+      "lostExecPrice": 2322795054132530459000,
+      "lostReason": "COMPARISON_STALE",
+      "lostTs": 1796338216,
+      "lostTx": "0x23664f12f0031f4307b2bbbef9ae6e350c0224f8e16e6a6804b0a7fa59b15ed9",
+      "nonce": 1,
+      "nudgeTx": "0x45d0a3fef4e8ea43bb3fc5b8ea26c7d8827619d7c3d951ad95e23cfff7f07997",
+      "recoveredBlock": 67082400,
+      "recoveredGas": 197064,
+      "recoveredTs": 1796338348,
+      "recoveredTx": "0x9fa9240db0e1a7eb19799761e5af9661b57ca722ea36946ec050f2c08063fad4",
+      "refreshBlock": 67081759,
+      "refreshTs": 1796338220,
+      "refreshTx": "0x3a3f6fad735992258875c92006797ae29fa17b96ee05171f9f41a8c7d75f0c66",
+      "refusedTx": "0x23664f12f0031f4307b2bbbef9ae6e350c0224f8e16e6a6804b0a7fa59b15ed9",
+      "user": "0xe924e8e4Cbfe53252848fBE40e6BBF750CCB6842"
     }
   ],
-  "controls": [
-    {
-      "step": "alpha dislocation",
-      "tx": "0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646"
-    },
-    {
-      "step": "alpha_pool rebalance",
-      "tx": "0x7a11ce0562479f94971c460450d8b47a33f4e334175021ecbf300c16fabed134"
-    }
-  ],
-  "destination": "0xeb58cf94f699a2ddfd0191a7e0b6e9ec1079db4917147c797e00a1beecc515cf",
-  "exec_pool": "0x064abec023f304b59d4a76582c2e14c0241417b54748a587a699aada8a9006ba",
-  "guard": "0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4",
-  "position_funded": "0x04c4efe3af93b07c884daa9b8c74edb3f7492216e73ba06ef501314e917a3928",
-  "reactive": "0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539",
-  "rule": "0x51189d3c03d9a24a1d235060282b9c5703ed5d23ebd83cce59257c31d667b9e5",
+  "destination": "0x9d54edd70823e42b16524c46803828975f5d1e47babcb19842993a0b51ee3b78",
+  "exec_pool": "0xf2371d50465bcf23e99520e3db1fbe74456f23e32497f34ca1066100873c6679",
+  "guard": "0x0a9e3Ce20C4c839e52217869fAB95D8E19Cc1330",
+  "position_funded": "0xca34b92b115bed8ba67c0b0cf0ef9424dabbe2db54ddd9bf68283d84f23ce7f2",
+  "reactive": "0x07c6db8ea22714b2d5ee7fcb0eed19cc1b240cd6",
+  "reactive_tx": "0xa139c566a04f98ccf07e3228a858f4d7f87fd4e988e025c75b43b1cfee56919c",
+  "rule": "0x7a29e74c954ebb85e0eeebc2ebf85964c76eddb7cddfbfbc623c9e0ca330da99",
   "rule_amount_weth": 2000000000000000000,
   "rule_min_out_absolute": 4280118056,
   "rule_slippage_bps": 150,
   "rule_stop_price": 2400000000000000000000,
   "setup": [
     {
-      "amountUsdc": 11703049604,
+      "amountUsdc": 11566138821,
       "step": "alpha rebalance",
-      "tx": "0xc9175fde375eba3909f9c69c32b9c67ec4b5bc865d54610d26f619f7864c81a3"
+      "tx": "0xebc43e6f12498b8f6a54b65dfe7d44f62babc2e241be33e8be8cdb50a366d75a"
     },
     {
-      "amountUsdc": 4325128381,
+      "amountUsdc": 5854043819,
       "step": "alpha rebalance",
-      "tx": "0x36342a2f8eff218ae224791824aa7bb2caf5fe4e4ed0b750d9a4ff1ed5060f19"
+      "tx": "0x3e07d7371d0e06bc3baba66bd6a761fd4f55f4a4adc7363f8e232e33d932c1f3"
     },
     {
-      "amountUsdc": 8938985806,
+      "amountUsdc": 6818817594,
       "step": "alpha rebalance",
-      "tx": "0x490979cfc6478b8d6d0b5a524c41221ebc874eaeb10c78c563c34b83a2bf8fc3"
-    },
-    {
-      "amountUsdc": 5258929482,
-      "step": "alpha rebalance",
-      "tx": "0xf978146134d0d5dacb72677ca6db1b2fef4625d5722a1a950c87aa3da1e43940"
+      "tx": "0xf42022d6695f9ebd5c1349a40db995b1edae4fb9d3dd62865d22aa8a82d40e88"
     }
   ],
   "triggers": [
-    "0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291"
+    "0xe72c6f8ce59d92a672278397b06b88685bb9c0f97fd1a291b03fb60890cb4d8c",
+    "0x3a3f6fad735992258875c92006797ae29fa17b96ee05171f9f41a8c7d75f0c66",
+    "0x45d0a3fef4e8ea43bb3fc5b8ea26c7d8827619d7c3d951ad95e23cfff7f07997"
   ],
   "user": "0xe924e8e4Cbfe53252848fBE40e6BBF750CCB6842",
-  "venue_alpha": "0x52a010092b5619f2c76abf117b8ccd1a4b62601b4c804a3628d634ba82af2d92",
-  "venue_beta": "0x122531c3d2cdd21349964503a83f8760f80a6854bf1446779db8fad1221cf066"
+  "venue_alpha": "0x36335e380771294dade64a91e018da8b6e237e7fa6ecd63cf61c4f1fccb96127",
+  "venue_beta": "0x9e9bb68bc8515d77fc6067b34efd328f2456e98cdd6df0e5652b3234a4e1cd8b"
 }

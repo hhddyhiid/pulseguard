@@ -11,6 +11,8 @@ contract PositionGuardTest is Test {
     TestAsset internal usdc;
     TestAsset internal weth;
     PulsePool internal pool;
+    /// @dev The second venue the guard re-reads at delivery. Same pair, same depth, its own price.
+    PulsePool internal beta;
     PositionGuard internal guard;
 
     address payable internal proxy = payable(makeAddr("callbackProxy"));
@@ -55,6 +57,15 @@ contract PositionGuardTest is Test {
         address indexed user, string reason, uint256 nonce, uint256 attemptId, uint256 timestamp
     );
     event RuleCallbackIgnored(address indexed user, string reason, uint256 nonce, uint256 timestamp);
+    event CORROBORATION_LOST(
+        address indexed user,
+        string reason,
+        uint256 execPrice,
+        uint256 comparisonPrice,
+        uint256 nonce,
+        uint256 attemptId,
+        uint256 timestamp
+    );
 
     function setUp() public {
         vm.deal(address(this), 10 ether);
@@ -62,8 +73,9 @@ contract PositionGuardTest is Test {
         usdc = new TestAsset("Mock USDC", "mUSDC", 6, address(this));
         weth = new TestAsset("Mock WETH", "mWETH", 18, address(this));
         pool = new PulsePool(address(usdc), address(weth), 30);
+        beta = new PulsePool(address(usdc), address(weth), 30);
 
-        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool));
+        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool), address(beta));
 
         usdc.mint(lp, 500_000e6);
         weth.mint(lp, 500e18);
@@ -71,12 +83,17 @@ contract PositionGuardTest is Test {
         usdc.approve(address(pool), type(uint256).max);
         weth.approve(address(pool), type(uint256).max);
         pool.addLiquidity(200_000e6, 80e18, 0, block.timestamp + 1 hours);
+        usdc.approve(address(beta), type(uint256).max);
+        weth.approve(address(beta), type(uint256).max);
+        beta.addLiquidity(200_000e6, 80e18, 0, block.timestamp + 1 hours);
         vm.stopPrank();
 
         weth.mint(alice, 10e18);
         weth.mint(trader, 100e18);
         vm.startPrank(trader);
         weth.approve(address(pool), type(uint256).max);
+        weth.approve(address(beta), type(uint256).max);
+        usdc.approve(address(beta), type(uint256).max);
         vm.stopPrank();
 
         vm.startPrank(alice);
@@ -769,9 +786,148 @@ contract PositionGuardTest is Test {
         assertEq(guard.ruleOf(alice).lastAttempt, 0);
 
         // attempt 1 is still usable by a fresh decision
+        _publishBeta(); // a witness that has gone quiet cannot corroborate a sale that is happening now
         uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
         _protect(alice, minOut, 2_300e18, 1, 1);
         assertGt(usdc.balanceOf(alice), 0);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // The second venue, re-read at delivery
+    // -------------------------------------------------------------------------------------------
+
+    function test_corroboration_isBoundToASecondDistinctVenue() public {
+        assertEq(guard.comparisonPool(), address(beta));
+        (,,, uint16 deviationBps, bool corroborated, string memory reason) = guard.corroboration();
+        assertTrue(corroborated);
+        assertEq(bytes(reason).length, 0);
+        assertLt(deviationBps, 100);
+    }
+
+    function test_corroboration_rejectsTheSamePoolTwice() public {
+        vm.expectRevert(abi.encodeWithSelector(PositionGuard.InvalidComparisonPool.selector, address(pool)));
+        new PositionGuard(IPayable(proxy), reactive, weth, usdc, address(pool), address(pool));
+    }
+
+    function test_corroboration_rejectsAWitnessOfAnotherPair() public {
+        PulsePool other = new PulsePool(address(usdc), address(weth), 30);
+        // A pool over a different pair would witness a price that has nothing to do with this position.
+        TestAsset third = new TestAsset("Other", "OTH", 18, address(this));
+        PulsePool wrong = new PulsePool(address(usdc), address(third), 30);
+        vm.expectRevert();
+        new PositionGuard(IPayable(proxy), reactive, weth, usdc, address(other), address(wrong));
+    }
+
+    /// @dev The sale goes through when the second venue is quoted *now* and agrees.
+    function test_corroboration_paysWhenBothVenuesAgree() public {
+        _armAlice();
+        _crash();
+        _publishBeta();
+        uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
+        _protect(alice, minOut, 2_300e18, 1, 1);
+        assertGt(usdc.balanceOf(alice), 0);
+        // After the sale the rule is done and the escrow is empty: nothing was refused on the way.
+        assertFalse(guard.ruleOf(alice).active);
+        assertEq(guard.ruleOf(alice).attempts, 0);
+    }
+
+    /// @dev The finding this whole release answers: corroboration checked on the reactive chain can be
+    ///      stale by the time the callback lands. A witness that stopped quoting is refused here, the
+    ///      position stays in escrow, the rule stays armed - and the very next decision can still protect it.
+    function test_corroboration_refusesAQuietWitnessAndRecoversOnTheNextAttempt() public {
+        _armAlice();
+        vm.warp(block.timestamp + guard.COMPARISON_TTL() + 60); // the second venue has not quoted since
+        _crash();
+
+        uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit CORROBORATION_LOST(
+            alice, "COMPARISON_STALE", guard.venueSpotPrice(), 2_500e18, 1, 1, block.timestamp
+        );
+        _protect(alice, minOut, 2_300e18, 1, 1);
+
+        // Nothing moved: the position is still escrowed and the rule is still live with one attempt spent.
+        assertEq(guard.balance(alice), 2e18);
+        assertEq(usdc.balanceOf(alice), 0);
+        assertTrue(guard.ruleOf(alice).active);
+        assertEq(guard.ruleOf(alice).attempts, 1);
+        assertEq(guard.ruleOf(alice).lastAttempt, 1);
+        assertEq(guard.activeRules(), 1);
+
+        // The witness quotes again and the next numbered decision protects the same rule version.
+        _publishBeta();
+        vm.warp(block.timestamp + 1);
+        _protect(alice, minOut, 2_300e18, 1, 2);
+        assertGt(usdc.balanceOf(alice), 0);
+        assertEq(guard.balance(alice), 0);
+        assertFalse(guard.ruleOf(alice).active);
+    }
+
+    /// @dev The other half: the second venue is quoting, but no longer about the same market. One venue
+    ///      moving is exactly the case a single-venue stop-loss cannot see.
+    function test_corroboration_refusesAVenueOutsideTheBand() public {
+        _armAlice();
+        _crash();
+        // Push the second venue 15% up: it is fresh, and it disagrees.
+        usdc.mint(trader, 40_000e6);
+        vm.startPrank(trader);
+        usdc.approve(address(beta), type(uint256).max);
+        beta.swapExactIn(address(usdc), 40_000e6, 0, trader, block.timestamp + 1 minutes);
+        vm.stopPrank();
+
+        uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
+        _protect(alice, minOut, 2_300e18, 1, 1);
+
+        assertTrue(guard.ruleOf(alice).active);
+        assertEq(guard.ruleOf(alice).attempts, 1);
+        assertEq(guard.balance(alice), 2e18);
+        (,,, uint16 deviationBps, bool corroborated, string memory reason) = guard.corroboration();
+        assertFalse(corroborated);
+        assertEq(reason, "VENUES_DIVERGE");
+        assertGt(deviationBps, guard.MAX_VENUE_DEVIATION_BPS());
+    }
+
+    /// @dev A witness that never comes back cannot keep the two chains retrying for ever: the fifth refusal
+    ///      ends the version on both chains, exactly like a market refusal does.
+    function test_corroboration_lossSpendsTheAttemptBudget() public {
+        _armAlice();
+        vm.warp(block.timestamp + guard.COMPARISON_TTL() + 60);
+        _crash();
+        uint256 minOut = (pool.quoteOut(address(weth), 2e18) * 9900) / 10_000;
+        for (uint256 id = 1; id < guard.MAX_ATTEMPTS(); id++) {
+            _protect(alice, minOut, 2_300e18, 1, id);
+            assertTrue(guard.ruleOf(alice).active);
+        }
+        assertEq(guard.ruleOf(alice).attempts, uint8(guard.MAX_ATTEMPTS() - 1));
+
+        vm.expectEmit(true, false, false, true, address(guard));
+        emit RuleFailed(alice, 2e18, "COMPARISON_STALE", 1, block.timestamp);
+        _protect(alice, minOut, 2_300e18, 1, guard.MAX_ATTEMPTS());
+        assertFalse(guard.ruleOf(alice).active);
+        assertEq(guard.activeRules(), 0);
+        // The position never left: the user can still withdraw it.
+        vm.prank(alice);
+        guard.withdraw(2e18);
+        assertEq(guard.balance(alice), 0);
+    }
+
+    /// @dev A venue that cannot say what it holds, or when it last quoted, cannot corroborate anything: the
+    ///      sale is refused rather than trusted. (Uniswap V2 answers through its third reserve word; a venue
+    ///      that answers neither is not a witness.)
+    function test_corroboration_refusesAVenueThatCannotTestify() public {
+        MuteVenue mute = new MuteVenue(address(usdc), address(weth));
+        PositionGuard blind = new PositionGuard{value: 1 ether}(
+            IPayable(proxy), reactive, weth, usdc, address(pool), address(mute)
+        );
+        assertEq(blind.comparisonPool(), address(mute));
+
+        vm.startPrank(alice);
+        weth.approve(address(blind), type(uint256).max);
+        vm.stopPrank();
+        // The mute venue is fresh by construction; it still cannot be read, so it is refused, not trusted.
+        (,,, , bool corroborated, string memory reason) = blind.corroboration();
+        assertFalse(corroborated);
+        assertEq(reason, "COMPARISON_UNAVAILABLE");
     }
 
     // -------------------------------------------------------------------------------------------
@@ -818,7 +974,7 @@ contract PositionGuardTest is Test {
     function test_constructorBindsThePoolToThisPair() public {
         PulsePool wrong = new PulsePool(address(usdc), address(0xDEAD), 30);
         vm.expectRevert();
-        new PositionGuard(IPayable(proxy), reactive, weth, usdc, address(wrong));
+        new PositionGuard(IPayable(proxy), reactive, weth, usdc, address(wrong), address(beta));
     }
 
     // -------------------------------------------------------------------------------------------
@@ -871,5 +1027,24 @@ contract PositionGuardTest is Test {
         vm.prank(trader);
         pool.swapExactIn(address(weth), 3e18, 0, trader, block.timestamp + 1 minutes);
         assertLt(guard.venueSpotPrice(), 2_400e18);
+    }
+
+    /// @dev A dust trade on the second venue: it republishes its own quote without moving the market, which
+    /// is what a live second market does and what the delivery-time check requires.
+    function _publishBeta() internal {
+        vm.prank(trader);
+        beta.swapExactIn(address(weth), 0.01e18, 0, trader, block.timestamp + 1 minutes);
+    }
+}
+
+/// @dev A venue that knows its pair but cannot say what it holds: the shape of a pool whose reserves are
+///      reached some other way. It must be read as "cannot testify", never as agreement.
+contract MuteVenue {
+    address public immutable token0;
+    address public immutable token1;
+
+    constructor(address token0_, address token1_) {
+        token0 = token0_;
+        token1 = token1_;
     }
 }

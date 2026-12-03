@@ -15,6 +15,9 @@ contract GuardHandler is Test {
     TestAsset public weth;
     TestAsset public usdc;
     PulsePool public pool;
+    /// @dev The witness venue: the handler never moves its price with a crash, but keeps it published, the
+    /// way a real second market keeps quoting while the first one is being pushed around.
+    PulsePool public beta;
 
     address payable public proxy;
     address public reactive;
@@ -34,6 +37,7 @@ contract GuardHandler is Test {
         TestAsset weth_,
         TestAsset usdc_,
         PulsePool pool_,
+        PulsePool beta_,
         address payable proxy_,
         address reactive_,
         address user_,
@@ -43,6 +47,7 @@ contract GuardHandler is Test {
         weth = weth_;
         usdc = usdc_;
         pool = pool_;
+        beta = beta_;
         proxy = proxy_;
         reactive = reactive_;
         user = user_;
@@ -58,6 +63,7 @@ contract GuardHandler is Test {
         vm.startPrank(trader);
         weth.approve(address(pool), type(uint256).max);
         usdc.approve(address(pool), type(uint256).max);
+        weth.approve(address(beta), type(uint256).max);
         vm.stopPrank();
     }
 
@@ -139,6 +145,14 @@ contract GuardHandler is Test {
 
     function warp(uint256 secondsForward) external {
         vm.warp(block.timestamp + bound(secondsForward, 1, 7 days));
+        // Time passing is what makes a witness go quiet. A dust trade on the second venue keeps it published
+        // (a real market does this by itself), so the fuzz run explores both the corroborated and the quiet
+        // witness instead of ending every rule's life in a permanent refusal.
+        uint256 quiet = block.timestamp - beta.lastSyncAt();
+        if (quiet > 240 && weth.balanceOf(trader) > 0.02e18) {
+            vm.prank(trader);
+            try beta.swapExactIn(address(weth), 0.01e18, 0, trader, block.timestamp + 1 minutes) {} catch {}
+        }
     }
 }
 
@@ -147,6 +161,7 @@ contract GuardInvariantTest is Test {
     TestAsset internal usdc;
     TestAsset internal weth;
     PulsePool internal pool;
+    PulsePool internal beta;
     PositionGuard internal guard;
     GuardHandler internal handler;
 
@@ -161,7 +176,8 @@ contract GuardInvariantTest is Test {
         usdc = new TestAsset("Mock USD Coin", "mUSDC", 6, address(this));
         weth = new TestAsset("Mock Wrapped Ether", "mWETH", 18, address(this));
         pool = new PulsePool(address(usdc), address(weth), 30);
-        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool));
+        beta = new PulsePool(address(usdc), address(weth), 30);
+        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool), address(beta));
 
         usdc.mint(lp, 1_000_000e6);
         weth.mint(lp, 500e18);
@@ -169,9 +185,12 @@ contract GuardInvariantTest is Test {
         usdc.approve(address(pool), type(uint256).max);
         weth.approve(address(pool), type(uint256).max);
         pool.addLiquidity(200_000e6, 80e18, 0, block.timestamp + 1 hours);
+        usdc.approve(address(beta), type(uint256).max);
+        weth.approve(address(beta), type(uint256).max);
+        beta.addLiquidity(200_000e6, 80e18, 0, block.timestamp + 1 hours);
         vm.stopPrank();
 
-        handler = new GuardHandler(guard, weth, usdc, pool, proxy, reactive, user, trader);
+        handler = new GuardHandler(guard, weth, usdc, pool, beta, proxy, reactive, user, trader);
         targetContract(address(handler));
         excludeSender(address(handler));
     }

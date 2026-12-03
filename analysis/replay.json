@@ -1,7 +1,7 @@
 {
   "window": {
-    "fromBlock": 62572065,
-    "toBlock": 65596065,
+    "fromBlock": 62724593,
+    "toBlock": 65748593,
     "days": 7
   },
   "venues": {
@@ -21,137 +21,783 @@
     "max_attempts": 5
   },
   "swaps": {
-    "exec": 162553,
-    "compare": 44725
+    "exec": 173693,
+    "compare": 46198
   },
   "results": {
     "200": {
       "stopBps": 200,
       "trailing": false,
-      "startPrice": 1698000000000000000000,
-      "lastPrice": 1563000000000000000000,
-      "stop": 1664040000000000000000,
+      "startPrice": 1685000000000000000000,
+      "lastPrice": 1621000000000000000000,
+      "stop": 1651300000000000000000,
       "lowest": 1415000000000000000000,
       "highest": 1751000000000000000000,
       "fires": [
         {
-          "block": 63002668,
-          "price": 1664000000000000000000,
-          "fill": 3318.016,
-          "comparePrice": 1668000000000000000000,
-          "deviationBps": 24,
-          "minOut": 3268.24576,
-          "stop": 1664.04,
-          "delayPrice": 1664000000000000000000,
-          "delayBps": 0
+          "block": 63004975,
+          "price": 1651000000000000000000,
+          "fill": 3292.094,
+          "comparePrice": 1656000000000000000000,
+          "deviationBps": 30,
+          "minOut": 3242.71259,
+          "stop": 1651.3,
+          "delayPrice": 1651000000000000000000,
+          "delayBps": 0,
+          "liquidity": 639126722422111745,
+          "sizeWeth": 2.0,
+          "sqrtPrice": 3219617149969435633647616,
+          "toleranceBps": 150
         }
       ],
       "refusals": [],
       "crossings": 1,
-      "exitBps": -201,
-      "heldBps": -796,
-      "avoidedBps": 595,
-      "postExitLowBps": -1497,
+      "exitBps": -202,
+      "heldBps": -380,
+      "avoidedBps": 178,
+      "postExitLowBps": -1430,
       "wideQuotes": 0,
       "widestBps": 117
     },
     "300": {
       "stopBps": 300,
       "trailing": false,
-      "startPrice": 1698000000000000000000,
-      "lastPrice": 1563000000000000000000,
-      "stop": 1647060000000000000000,
+      "startPrice": 1685000000000000000000,
+      "lastPrice": 1621000000000000000000,
+      "stop": 1634450000000000000000,
       "lowest": 1415000000000000000000,
       "highest": 1751000000000000000000,
       "fires": [
         {
-          "block": 63006285,
-          "price": 1646000000000000000000,
-          "fill": 3282.124,
-          "comparePrice": 1651000000000000000000,
-          "deviationBps": 30,
-          "minOut": 3232.89214,
-          "stop": 1647.06,
-          "delayPrice": 1646000000000000000000,
-          "delayBps": 0
+          "block": 63007730,
+          "price": 1634000000000000000000,
+          "fill": 3258.196,
+          "comparePrice": 1638000000000000000000,
+          "deviationBps": 24,
+          "minOut": 3209.32306,
+          "stop": 1634.45,
+          "delayPrice": 1633000000000000000000,
+          "delayBps": -7,
+          "liquidity": 525233714570126513,
+          "sizeWeth": 2.0,
+          "sqrtPrice": 3202964129084209118334073,
+          "toleranceBps": 150
         }
       ],
       "refusals": [],
       "crossings": 1,
-      "exitBps": -307,
-      "heldBps": -796,
-      "avoidedBps": 489,
-      "postExitLowBps": -1404,
+      "exitBps": -303,
+      "heldBps": -380,
+      "avoidedBps": 77,
+      "postExitLowBps": -1341,
       "wideQuotes": 0,
       "widestBps": 117
     },
     "500": {
       "stopBps": 500,
       "trailing": false,
-      "startPrice": 1698000000000000000000,
-      "lastPrice": 1563000000000000000000,
-      "stop": 1613100000000000000000,
+      "startPrice": 1685000000000000000000,
+      "lastPrice": 1621000000000000000000,
+      "stop": 1600750000000000000000,
       "lowest": 1415000000000000000000,
       "highest": 1751000000000000000000,
       "fires": [
         {
-          "block": 63750923,
-          "price": 1612000000000000000000,
-          "fill": 3214.328,
-          "comparePrice": 1620000000000000000000,
-          "deviationBps": 49,
-          "minOut": 3166.11308,
-          "stop": 1613.1,
-          "delayPrice": 1613000000000000000000,
-          "delayBps": 6
+          "block": 65433216,
+          "price": 1599000000000000000000,
+          "fill": 3188.406,
+          "comparePrice": 1604000000000000000000,
+          "deviationBps": 31,
+          "minOut": 3140.57991,
+          "stop": 1600.75,
+          "delayPrice": 1598000000000000000000,
+          "delayBps": -7,
+          "liquidity": 363061467628341922,
+          "sizeWeth": 2.0,
+          "sqrtPrice": 3168960860981708120127531,
+          "toleranceBps": 150
         }
       ],
       "refusals": [],
       "crossings": 1,
-      "exitBps": -507,
-      "heldBps": -796,
-      "avoidedBps": 289,
-      "postExitLowBps": -1223,
+      "exitBps": -511,
+      "heldBps": -380,
+      "avoidedBps": -131,
+      "postExitLowBps": -1151,
       "wideQuotes": 0,
       "widestBps": 117
     },
     "1000": {
       "stopBps": 1000,
       "trailing": false,
-      "startPrice": 1698000000000000000000,
-      "lastPrice": 1563000000000000000000,
-      "stop": 1528200000000000000000,
+      "startPrice": 1685000000000000000000,
+      "lastPrice": 1621000000000000000000,
+      "stop": 1516500000000000000000,
       "lowest": 1415000000000000000000,
       "highest": 1751000000000000000000,
       "fires": [
         {
-          "block": 65501994,
-          "price": 1527000000000000000000,
-          "fill": 3044.838,
-          "comparePrice": 1533000000000000000000,
-          "deviationBps": 39,
-          "minOut": 2999.16543,
-          "stop": 1528.2,
-          "delayPrice": 1530000000000000000000,
-          "delayBps": 19
+          "block": 65502076,
+          "price": 1514000000000000000000,
+          "fill": 3018.916,
+          "comparePrice": 1486000000000000000000,
+          "deviationBps": 184,
+          "minOut": 2973.63226,
+          "stop": 1516.5,
+          "delayPrice": 1532000000000000000000,
+          "delayBps": 118,
+          "liquidity": 275715516010717876,
+          "sizeWeth": 2.0,
+          "sqrtPrice": 3083694366894435512972509,
+          "toleranceBps": 150
         }
       ],
       "refusals": [],
       "crossings": 1,
-      "exitBps": -1008,
-      "heldBps": -796,
-      "avoidedBps": -212,
-      "postExitLowBps": -734,
+      "exitBps": -1015,
+      "heldBps": -380,
+      "avoidedBps": -635,
+      "postExitLowBps": -654,
       "wideQuotes": 0,
-      "widestBps": 117
+      "widestBps": 325
     }
   },
   "venueStats": {
     "widestBps": 329,
     "wideSwaps": 0,
     "wideEpisodes": 0,
-    "staleSwaps": 36,
-    "swaps": 162553
+    "staleSwaps": 0,
+    "swaps": 173693
   },
-  "generatedAt": 1796317758
+  "impact": {
+    "200": {
+      "block": 63004975,
+      "price": 1651000000000000000000,
+      "sizeWeth": 2.0,
+      "toleranceBps": 150,
+      "liquidity": 639126722422111745,
+      "sqrtPrice": 3219617149969435633647616,
+      "rows": [
+        {
+          "sizeWeth": 0.5,
+          "out": 825.668078,
+          "average": 1651.336156,
+          "impactBps": 0,
+          "costUsdc": 0.0,
+          "notionalUsdc": 825.5,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 1,
+          "out": 1651.283662,
+          "average": 1651.283662,
+          "impactBps": 0,
+          "costUsdc": 0.0,
+          "notionalUsdc": 1651.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 2,
+          "out": 3302.357365,
+          "average": 1651.1786825,
+          "impactBps": 1,
+          "costUsdc": 0.3302,
+          "notionalUsdc": 3302.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 5,
+          "out": 8254.319123,
+          "average": 1650.8638246,
+          "impactBps": 3,
+          "costUsdc": 2.4764999999999997,
+          "notionalUsdc": 8255.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 10,
+          "out": 16503.393278,
+          "average": 1650.3393278,
+          "impactBps": 6,
+          "costUsdc": 9.905999999999999,
+          "notionalUsdc": 16510.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 25,
+          "out": 41219.195877,
+          "average": 1648.76783508,
+          "impactBps": 15,
+          "costUsdc": 61.9125,
+          "notionalUsdc": 41275.0,
+          "feeBps": 5
+        }
+      ],
+      "largestWithin": {
+        "50": 80.62190814624873,
+        "100": 160.46945486619316,
+        "150": 241.12771885871985,
+        "200": 322.6091103607744
+      },
+      "sandwich": {
+        "rows": [
+          {
+            "toleranceBps": 50,
+            "best": {
+              "frontWeth": 20,
+              "frontUsdc": 33027.77310088874,
+              "fillAverage": 1644.58582304,
+              "impactBps": 15,
+              "ownerLossBps": 41,
+              "ownerLossUsdc": 169.2673371420548,
+              "attackerProfitUsdc": 88.33725388432292,
+              "ownerNotionalUsdc": 41284.716376110926,
+              "toleranceBps": 50,
+              "clearsFloor": true
+            },
+            "capUsdc": 206.42358188055462,
+            "notionalUsdc": 41284.716376110926
+          },
+          {
+            "toleranceBps": 100,
+            "best": {
+              "frontWeth": 40,
+              "frontUsdc": 66055.54620177748,
+              "fillAverage": 1640.41970208,
+              "impactBps": 15,
+              "ownerLossBps": 66,
+              "ownerLossUsdc": 272.4791280823321,
+              "attackerProfitUsdc": 176.31734760359765,
+              "ownerNotionalUsdc": 41284.716376110926,
+              "toleranceBps": 100,
+              "clearsFloor": true
+            },
+            "capUsdc": 412.84716376110924,
+            "notionalUsdc": 41284.716376110926
+          },
+          {
+            "toleranceBps": 150,
+            "best": {
+              "frontWeth": 80,
+              "frontUsdc": 132111.09240355497,
+              "fillAverage": 1632.1348120399998,
+              "impactBps": 15,
+              "ownerLossBps": 116,
+              "ownerLossUsdc": 478.9027099628867,
+              "attackerProfitUsdc": 351.2134945216913,
+              "ownerNotionalUsdc": 41284.716376110926,
+              "toleranceBps": 150,
+              "clearsFloor": true
+            },
+            "capUsdc": 619.2707456416639,
+            "notionalUsdc": 41284.716376110926
+          },
+          {
+            "toleranceBps": 200,
+            "best": {
+              "frontWeth": 80,
+              "frontUsdc": 132111.09240355497,
+              "fillAverage": 1632.1348120399998,
+              "impactBps": 15,
+              "ownerLossBps": 116,
+              "ownerLossUsdc": 478.9027099628867,
+              "attackerProfitUsdc": 351.2134945216913,
+              "ownerNotionalUsdc": 41284.716376110926,
+              "toleranceBps": 200,
+              "clearsFloor": true
+            },
+            "capUsdc": 825.6943275222185,
+            "notionalUsdc": 41284.716376110926
+          }
+        ],
+        "bandVetoUsdc": 1270000,
+        "victimWeth": 25.0,
+        "recordedSize": 2.0,
+        "recordedAt25k": {
+          "frontWeth": 0.5,
+          "frontUsdc": 825.6943275222185,
+          "fillAverage": 1651.0737080000001,
+          "impactBps": 1,
+          "ownerLossBps": 1,
+          "ownerLossUsdc": 0.3302777310088874,
+          "attackerProfitUsdc": -0.2029382905314328,
+          "ownerNotionalUsdc": 3302.777310088874,
+          "toleranceBps": 150,
+          "clearsFloor": true
+        }
+      }
+    },
+    "300": {
+      "block": 63007730,
+      "price": 1634000000000000000000,
+      "sizeWeth": 2.0,
+      "toleranceBps": 150,
+      "liquidity": 525233714570126513,
+      "sqrtPrice": 3202964129084209118334073,
+      "rows": [
+        {
+          "sizeWeth": 0.5,
+          "out": 817.143392,
+          "average": 1634.286784,
+          "impactBps": 0,
+          "costUsdc": 0.0,
+          "notionalUsdc": 817.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 1,
+          "out": 1634.223894,
+          "average": 1634.223894,
+          "impactBps": 0,
+          "costUsdc": 0.0,
+          "notionalUsdc": 1634.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 2,
+          "out": 3268.196255,
+          "average": 1634.0981275,
+          "impactBps": 1,
+          "costUsdc": 0.32680000000000003,
+          "notionalUsdc": 3268.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 5,
+          "out": 8168.604723,
+          "average": 1633.7209446,
+          "impactBps": 3,
+          "costUsdc": 2.4509999999999996,
+          "notionalUsdc": 8169.999999999999,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 10,
+          "out": 16330.926931,
+          "average": 1633.0926931,
+          "impactBps": 7,
+          "costUsdc": 11.437999999999999,
+          "notionalUsdc": 16339.999999999998,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 25,
+          "out": 40780.270849,
+          "average": 1631.21083396,
+          "impactBps": 19,
+          "costUsdc": 77.615,
+          "notionalUsdc": 40850.0,
+          "feeBps": 5
+        }
+      ],
+      "largestWithin": {
+        "50": 66.59948171192211,
+        "100": 132.5592852678774,
+        "150": 199.18879949356457,
+        "200": 266.4982761273261
+      },
+      "sandwich": {
+        "rows": [
+          {
+            "toleranceBps": 50,
+            "best": {
+              "frontWeth": 20,
+              "frontUsdc": 32686.993598864123,
+              "fillAverage": 1626.20505376,
+              "impactBps": 19,
+              "ownerLossBps": 49,
+              "ownerLossUsdc": 200.2078357930428,
+              "attackerProfitUsdc": 109.24478534823973,
+              "ownerNotionalUsdc": 40858.74199858016,
+              "toleranceBps": 50,
+              "clearsFloor": true
+            },
+            "capUsdc": 204.2937099929008,
+            "notionalUsdc": 40858.74199858016
+          },
+          {
+            "toleranceBps": 100,
+            "best": {
+              "frontWeth": 40,
+              "frontUsdc": 65373.987197728246,
+              "fillAverage": 1621.22228048,
+              "impactBps": 19,
+              "ownerLossBps": 80,
+              "ownerLossUsdc": 326.8699359886413,
+              "attackerProfitUsdc": 217.96135132633125,
+              "ownerNotionalUsdc": 40858.74199858016,
+              "toleranceBps": 100,
+              "clearsFloor": true
+            },
+            "capUsdc": 408.5874199858016,
+            "notionalUsdc": 40858.74199858016
+          },
+          {
+            "toleranceBps": 150,
+            "best": {
+              "frontWeth": 80,
+              "frontUsdc": 130747.97439545649,
+              "fillAverage": 1611.32519276,
+              "impactBps": 19,
+              "ownerLossBps": 140,
+              "ownerLossUsdc": 572.0223879801223,
+              "attackerProfitUsdc": 433.82306627319423,
+              "ownerNotionalUsdc": 40858.74199858016,
+              "toleranceBps": 150,
+              "clearsFloor": true
+            },
+            "capUsdc": 612.8811299787023,
+            "notionalUsdc": 40858.74199858016
+          },
+          {
+            "toleranceBps": 200,
+            "best": {
+              "frontWeth": 80,
+              "frontUsdc": 130747.97439545649,
+              "fillAverage": 1611.32519276,
+              "impactBps": 19,
+              "ownerLossBps": 140,
+              "ownerLossUsdc": 572.0223879801223,
+              "attackerProfitUsdc": 433.82306627319423,
+              "ownerNotionalUsdc": 40858.74199858016,
+              "toleranceBps": 200,
+              "clearsFloor": true
+            },
+            "capUsdc": 817.1748399716032,
+            "notionalUsdc": 40858.74199858016
+          }
+        ],
+        "bandVetoUsdc": 1040000,
+        "victimWeth": 25.0,
+        "recordedSize": 2.0,
+        "recordedAt25k": {
+          "frontWeth": 0.5,
+          "frontUsdc": 817.1748399716032,
+          "fillAverage": 1633.9723685000001,
+          "impactBps": 1,
+          "ownerLossBps": 2,
+          "ownerLossUsdc": 0.6537398719772826,
+          "attackerProfitUsdc": -0.15710241492408394,
+          "ownerNotionalUsdc": 3268.699359886413,
+          "toleranceBps": 150,
+          "clearsFloor": true
+        }
+      }
+    },
+    "500": {
+      "block": 65433216,
+      "price": 1599000000000000000000,
+      "sizeWeth": 2.0,
+      "toleranceBps": 150,
+      "liquidity": 363061467628341922,
+      "sqrtPrice": 3168960860981708120127531,
+      "rows": [
+        {
+          "sizeWeth": 0.5,
+          "out": 799.872315,
+          "average": 1599.74463,
+          "impactBps": 0,
+          "costUsdc": 0.0,
+          "notionalUsdc": 799.5,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 1,
+          "out": 1599.656519,
+          "average": 1599.656519,
+          "impactBps": 1,
+          "costUsdc": 0.15990000000000001,
+          "notionalUsdc": 1599.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 2,
+          "out": 3198.960653,
+          "average": 1599.4803265,
+          "impactBps": 2,
+          "costUsdc": 0.6396000000000001,
+          "notionalUsdc": 3198.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 5,
+          "out": 7994.759905,
+          "average": 1598.951981,
+          "impactBps": 5,
+          "costUsdc": 3.9975,
+          "notionalUsdc": 7995.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 10,
+          "out": 15980.721802,
+          "average": 1598.0721802,
+          "impactBps": 11,
+          "costUsdc": 17.589000000000002,
+          "notionalUsdc": 15990.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 25,
+          "out": 39885.964433,
+          "average": 1595.43857732,
+          "impactBps": 27,
+          "costUsdc": 107.93249999999999,
+          "notionalUsdc": 39974.99999999999,
+          "feeBps": 5
+        }
+      ],
+      "largestWithin": {
+        "50": 46.53005991514559,
+        "100": 92.61320560453318,
+        "150": 139.1642479699962,
+        "200": 186.19034942621084
+      },
+      "sandwich": {
+        "rows": [
+          {
+            "toleranceBps": 50,
+            "best": {
+              "frontWeth": 10,
+              "frontUsdc": 15998.32751127986,
+              "fillAverage": 1591.93385072,
+              "impactBps": 27,
+              "ownerLossBps": 49,
+              "ownerLossUsdc": 195.9795120131783,
+              "attackerProfitUsdc": 80.06659073317749,
+              "ownerNotionalUsdc": 39995.81877819965,
+              "toleranceBps": 50,
+              "clearsFloor": true
+            },
+            "capUsdc": 199.97909389099826,
+            "notionalUsdc": 39995.81877819965
+          },
+          {
+            "toleranceBps": 100,
+            "best": {
+              "frontWeth": 20,
+              "frontUsdc": 31996.65502255972,
+              "fillAverage": 1588.4406598,
+              "impactBps": 27,
+              "ownerLossBps": 71,
+              "ownerLossUsdc": 283.97031332521755,
+              "attackerProfitUsdc": 159.8599874955937,
+              "ownerNotionalUsdc": 39995.81877819965,
+              "toleranceBps": 100,
+              "clearsFloor": true
+            },
+            "capUsdc": 399.9581877819965,
+            "notionalUsdc": 39995.81877819965
+          },
+          {
+            "toleranceBps": 150,
+            "best": {
+              "frontWeth": 40,
+              "frontUsdc": 63993.31004511944,
+              "fillAverage": 1581.4886829999998,
+              "impactBps": 27,
+              "ownerLossBps": 114,
+              "ownerLossUsdc": 455.95233407147606,
+              "attackerProfitUsdc": 318.6320853446136,
+              "ownerNotionalUsdc": 39995.81877819965,
+              "toleranceBps": 150,
+              "clearsFloor": true
+            },
+            "capUsdc": 599.9372816729948,
+            "notionalUsdc": 39995.81877819965
+          },
+          {
+            "toleranceBps": 200,
+            "best": {
+              "frontWeth": 80,
+              "frontUsdc": 127986.62009023888,
+              "fillAverage": 1567.72095084,
+              "impactBps": 27,
+              "ownerLossBps": 200,
+              "ownerLossUsdc": 799.916375563993,
+              "attackerProfitUsdc": 632.9512747908285,
+              "ownerNotionalUsdc": 39995.81877819965,
+              "toleranceBps": 200,
+              "clearsFloor": true
+            },
+            "capUsdc": 799.916375563993,
+            "notionalUsdc": 39995.81877819965
+          }
+        ],
+        "bandVetoUsdc": 710000,
+        "victimWeth": 25.0,
+        "recordedSize": 2.0,
+        "recordedAt25k": {
+          "frontWeth": 0.5,
+          "frontUsdc": 799.9163755639929,
+          "fillAverage": 1599.304148,
+          "impactBps": 2,
+          "ownerLossBps": 3,
+          "ownerLossUsdc": 0.9598996506767914,
+          "attackerProfitUsdc": -0.04760167635725614,
+          "ownerNotionalUsdc": 3199.6655022559717,
+          "toleranceBps": 150,
+          "clearsFloor": true
+        }
+      }
+    },
+    "1000": {
+      "block": 65502076,
+      "price": 1514000000000000000000,
+      "sizeWeth": 2.0,
+      "toleranceBps": 150,
+      "liquidity": 275715516010717876,
+      "sqrtPrice": 3083694366894435512972509,
+      "rows": [
+        {
+          "sizeWeth": 0.5,
+          "out": 757.395706,
+          "average": 1514.791412,
+          "impactBps": 0,
+          "costUsdc": 0.0,
+          "notionalUsdc": 757.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 1,
+          "out": 1514.684509,
+          "average": 1514.684509,
+          "impactBps": 1,
+          "costUsdc": 0.1514,
+          "notionalUsdc": 1514.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 2,
+          "out": 3028.941495,
+          "average": 1514.4707475,
+          "impactBps": 2,
+          "costUsdc": 0.6056,
+          "notionalUsdc": 3028.0,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 5,
+          "out": 7569.149121,
+          "average": 1513.8298242,
+          "impactBps": 7,
+          "costUsdc": 5.2989999999999995,
+          "notionalUsdc": 7569.999999999999,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 10,
+          "out": 15127.62823,
+          "average": 1512.762823,
+          "impactBps": 14,
+          "costUsdc": 21.195999999999998,
+          "notionalUsdc": 15139.999999999998,
+          "feeBps": 5
+        },
+        {
+          "sizeWeth": 25,
+          "out": 37739.27062,
+          "average": 1509.5708248,
+          "impactBps": 35,
+          "costUsdc": 132.475,
+          "notionalUsdc": 37850.0,
+          "feeBps": 5
+        }
+      ],
+      "largestWithin": {
+        "50": 36.3128393076016,
+        "100": 72.2768992347998,
+        "150": 108.606113579106,
+        "200": 145.30607203067237
+      },
+      "sandwich": {
+        "rows": [
+          {
+            "toleranceBps": 50,
+            "best": {
+              "frontWeth": 5,
+              "frontUsdc": 7574.491659748996,
+              "fillAverage": 1507.4458152,
+              "impactBps": 35,
+              "ownerLossBps": 49,
+              "ownerLossUsdc": 185.5750456638504,
+              "attackerProfitUsdc": 49.68931086713926,
+              "ownerNotionalUsdc": 37872.45829874498,
+              "toleranceBps": 50,
+              "clearsFloor": true
+            },
+            "capUsdc": 189.3622914937249,
+            "notionalUsdc": 37872.45829874498
+          },
+          {
+            "toleranceBps": 100,
+            "best": {
+              "frontWeth": 20,
+              "frontUsdc": 30297.966638995986,
+              "fillAverage": 1501.0976393199999,
+              "impactBps": 35,
+              "ownerLossBps": 91,
+              "ownerLossUsdc": 344.63937051857937,
+              "attackerProfitUsdc": 198.11064167601276,
+              "ownerNotionalUsdc": 37872.45829874498,
+              "toleranceBps": 100,
+              "clearsFloor": true
+            },
+            "capUsdc": 378.7245829874498,
+            "notionalUsdc": 37872.45829874498
+          },
+          {
+            "toleranceBps": 150,
+            "best": {
+              "frontWeth": 40,
+              "frontUsdc": 60595.93327799197,
+              "fillAverage": 1492.69559392,
+              "impactBps": 34,
+              "ownerLossBps": 146,
+              "ownerLossUsdc": 552.9378911616767,
+              "attackerProfitUsdc": 394.5084651514756,
+              "ownerNotionalUsdc": 37872.45829874498,
+              "toleranceBps": 150,
+              "clearsFloor": true
+            },
+            "capUsdc": 568.0868744811747,
+            "notionalUsdc": 37872.45829874498
+          },
+          {
+            "toleranceBps": 200,
+            "best": {
+              "frontWeth": 40,
+              "frontUsdc": 60595.93327799197,
+              "fillAverage": 1492.69559392,
+              "impactBps": 34,
+              "ownerLossBps": 146,
+              "ownerLossUsdc": 552.9378911616767,
+              "attackerProfitUsdc": 394.5084651514756,
+              "ownerNotionalUsdc": 37872.45829874498,
+              "toleranceBps": 200,
+              "clearsFloor": true
+            },
+            "capUsdc": 757.4491659748996,
+            "notionalUsdc": 37872.45829874498
+          }
+        ],
+        "bandVetoUsdc": 525000,
+        "victimWeth": 25.0,
+        "recordedSize": 2.0,
+        "recordedAt25k": {
+          "frontWeth": 40,
+          "frontUsdc": 60595.93327799197,
+          "fillAverage": 1497.513544,
+          "impactBps": 2,
+          "ownerLossBps": 114,
+          "ownerLossUsdc": 34.539681968455426,
+          "attackerProfitUsdc": 3.7886986208419193,
+          "ownerNotionalUsdc": 3029.7966638995986,
+          "toleranceBps": 150,
+          "clearsFloor": true
+        }
+      }
+    }
+  },
+  "generatedAt": 1796340413
 }

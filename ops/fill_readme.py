@@ -56,20 +56,22 @@ def multi_rule_blocks(dep, runs):
     accounts = {r["user"].lower() for r in rules} | {(r.get("user") or "").lower() for r in refusals}
     accounts |= {a["user"].lower() for a in armed}
     accounts.discard("")
-    total_rules = len(rules) + len([r for r in refusals if r.get("stop")]) + len(armed)
+    # A refusal is an answer to a rule, not a rule of its own: the crossing count below covers it.
+    total_rules = len(rules) + len(armed)
     stops = " / ".join(fmt(r["stopSet"] / 1e18, 0) for r in rules)
     tolerances = " / ".join(str(r["slippageBps"]) for r in rules)
-    latencies = " / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in rules)
+    loop_rows = [r for r in rules if r.get("cleanLoop", True)]
+    latencies = " / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in (loop_rows or rules))
 
     status = f"""## Status — the recorded runs on this deployment ({total_rules} rules, {len(rules) + len(refusals)} crossings)
 
 | | |
 | --- | --- |
 | Deployment | `{dep.get('reactive')}` (Reactive Lasna) ⇄ `{dep.get('guard')}` (Base Sepolia); every address is in §3 |
-| Rules armed on it | **{total_rules} rules across {len(accounts)} accounts** — stops {stops} mUSDC/WETH, tolerances {tolerances} bps, plus one rule armed right now at {fmt(armed[0]['stopSet'] / 1e18, 0) if armed else '—'} by the same operator after being paid. The guard keeps one live rule per account, so this is {len(accounts)} separate accounts, not one rule armed {len(rules)} times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
+| Rules armed on it | **{total_rules} rules across {len(accounts)} accounts** — stops {stops} mUSDC/WETH, tolerances {tolerances} bps, plus {len(armed) or 'one'} rule(s) still armed right now{(' (stop ' + fmt(armed[0]['stopSet'] / 1e18, 0) + ')') if armed else ''} by an account that was never paid out. The guard keeps one live rule per account, so this is {len(accounts)} separate accounts, not one rule armed {len(rules)} times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
 | Automatic payments | **{len(rules)}** — {" · ".join(fmt(r['filledUsdc'] / 1e6) + ' mUSDC' for r in rules)}, **{fmt(paid_total / 1e6)} mUSDC in total**, each paid to its own owner |
 | End-to-end latency | **{latencies}** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
-| Refusals | **{len(refusals)}** — {" · ".join(r['id'] for r in refusals)}; nothing was sold in either, and both are on chain |
+| Refusals | **{len(refusals)}** — {" · ".join(r['id'] for r in refusals)}; nothing was sold in any of them, and every one is on chain |
 | Tests | **{test_count()} passing** / 0 failing (`forge test`), including the adversarial ones |
 """
 

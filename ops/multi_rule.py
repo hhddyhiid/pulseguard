@@ -203,10 +203,21 @@ def users():
                           private_key=entry["privateKey"])
         fund_tx = send("base", state["guard"], "fund(uint256)", amount, private_key=entry["privateKey"])
         print(f"[{label}] {address} mint {mint_tx} approve {approve_tx} fund({spec['amountWeth']}) {fund_tx}")
-        spec["user"] = address
-        spec["status"] = "funded"
-        spec["fundedTx"] = fund_tx
-        save_specs(specs())
+        # `specs()` returns a fresh copy: mutate *that* and write it back, or the account is never recorded.
+        all_specs = specs()
+        all_specs[label]["user"] = address
+        all_specs[label]["status"] = "funded"
+        all_specs[label]["fundedTx"] = fund_tx
+        save_specs(all_specs)
+
+
+def spec_user(label):
+    """The account behind a rule, from the spec if it recorded one and from the key file otherwise."""
+    spec = specs()[label]
+    user = spec.get("user") or keys().get(label, {}).get("address")
+    if not user:
+        raise SystemExit(f"no account recorded for {label}")
+    return user
 
 
 def arm(label):
@@ -271,7 +282,7 @@ def wait(label, timeout=300):
     """Poll both chains until this rule's payment is on Base, then record the loop."""
     state = D.load_state()
     spec = specs()[label]
-    user = spec["user"]
+    user = spec_user(label)
     deadline = time.time() + timeout
     while time.time() < deadline:
         rule = D.words(D.cast_call("base", state["guard"], "ruleOf(address)", user, json_out=True))

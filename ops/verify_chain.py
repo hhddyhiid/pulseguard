@@ -185,10 +185,19 @@ def main():
     check("status", hexint(origin_receipt["status"]), 1)
     check("block", hexint(origin_receipt["blockNumber"]), origin["block"])
     check("gas used", hexint(origin_receipt["gasUsed"]), origin["gas"]["gasUsed"])
-    check("sent to the ALPHA pool", origin_tx["to"].lower(), deployments["alpha_pool"].lower())
-    swap_logs = logs_of(origin_receipt, SWAP, deployments["alpha_pool"])
+    # The trigger log may come from any venue the reactive contract subscribes to: the execution venue when
+    # the price crosses there, or the second venue when its publication is what moves the decision forward
+    # (the recorded retry is exactly that). The check is that the transaction traded on *a* monitored venue
+    # and that the Swap log came from that same pool.
+    venue = (origin_tx.get("to") or "").lower()
+    if venue in (deployments["alpha_pool"].lower(), deployments["beta_pool"].lower()):
+        print(f"  [ok] sent to a monitored venue: {venue}")
+    else:
+        print(f"  [MISMATCH] the origin transaction went to {venue}, which is not a monitored venue")
+        FAILURES.append("sent to a monitored venue")
+    swap_logs = logs_of(origin_receipt, SWAP, venue) if venue else []
     if not swap_logs:
-        print("  [MISMATCH] the origin transaction emitted no Swap log from the ALPHA pool")
+        print("  [MISMATCH] the origin transaction emitted no Swap log from the venue it traded on")
         FAILURES.append("origin swap log")
     else:
         swap = words(swap_logs[0]["data"])

@@ -12,6 +12,12 @@ interface IPulsePool {
 
     function getReserves() external view returns (uint256 reserve0_, uint256 reserve1_);
 
+    /// @notice When this venue last published a price (the chain clock of its last reserve change).
+    /// @dev A venue that cannot answer this cannot act as a witness at delivery time: a quote with no
+    ///      publication time is as likely to be a week old as a second old. Uniswap V2 pairs answer through
+    ///      `getReserves()`'s third word (`blockTimestampLast`) instead, so both shapes are accepted.
+    function lastSyncAt() external view returns (uint64 timestamp_);
+
     function quoteOut(address tokenIn_, uint256 amountIn_) external view returns (uint256 amountOut_);
 
     function swapExactIn(

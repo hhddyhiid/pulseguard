@@ -23,6 +23,13 @@ import { IPulsePool } from "../interfaces/IPulsePool.sol";
 ///      - the user's own floors: a quote-relative floor from this chain's live reserves and an absolute
 ///        minimum payout the user set themselves, so neither an off-chain authority nor an admin setting
 ///        here can push a fill below what the user accepted.
+///      - the second venue, re-read here: the reactive side decides from a mirror of both venues, but the
+///        mirror's picture is already old when the callback lands - the whole point of a cross-chain
+///        callback is that time passed. So the guard asks the second venue again, on this chain, at the
+///        moment of the sale: it must have published within `COMPARISON_TTL` and must still agree with the
+///        execution venue inside `MAX_VENUE_DEVIATION_BPS`. If either fails the sale is refused with
+///        `CORROBORATION_LOST`, the position stays escrowed and the rule stays armed. A witness that
+///        cannot answer at all is not consent.
 ///
 /// @dev Trust boundary, stated plainly: `onlyCallbackSender` trusts the address the destination chain's
 /// callback proxy injects into the payload, and that proxy is an upgradeable contract operated by Reactive
@@ -68,6 +75,7 @@ contract PositionGuard is AbstractCallback {
     error UnpriceablePosition();
     error NothingToSync();
     error SyncTooSoon();
+    error InvalidComparisonPool(address pool_);
 
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event PoolSet(address indexed pool, uint256 timestamp);
@@ -119,6 +127,19 @@ contract PositionGuard is AbstractCallback {
     /// deliberately *not* a terminal event: the mirror must not read "I ignored your callback" as "the rule
     /// ended", or a stale payload could tombstone a rule the user armed afterwards.
     event RuleCallbackIgnored(address indexed user, string reason, uint256 nonce, uint256 timestamp);
+    /// @dev The delivery-time corroboration failed: at the moment the money was about to move, the second
+    /// venue no longer backed the execution venue's price - it had gone quiet, could not be read, or quoted
+    /// outside the band. Nothing was sold: the escrow is untouched and the rule keeps its version, so the
+    /// next decision can still protect it. `reason` says which of the three it was.
+    event CORROBORATION_LOST(
+        address indexed user,
+        string reason,
+        uint256 execPrice,
+        uint256 comparisonPrice,
+        uint256 nonce,
+        uint256 attemptId,
+        uint256 timestamp
+    );
 
     uint256 internal constant BPS = 10_000;
     /// @dev A callback computed from a mirrored price is only actionable for this long *after the trigger
@@ -145,6 +166,14 @@ contract PositionGuard is AbstractCallback {
     /// @dev Deliberately below the reactive mirror's 32-rule table: the guard that holds the money must be
     /// the one that fills first, otherwise a user is told "protected" while the mirror has no slot for it.
     uint256 public constant MAX_ACTIVE_RULES = 28;
+    /// @dev How far the second venue's quote may sit from the execution venue's at delivery time. The same
+    /// 10% band the reactive side uses to decide, applied again on the chain that holds the money.
+    uint16 public constant MAX_VENUE_DEVIATION_BPS = 1_000;
+    /// @dev How old the second venue's own quote may be when the sale happens. Deliberately far shorter than
+    /// `MAX_QUOTE_AGE`: the mirror may act on an hour-old observation to *notice* a crossing, but a sale
+    /// happening now needs a witness that quoted recently - a quote that merely still exists is what a quiet
+    /// or abandoned venue looks like, and a quiet venue is an absent vote, not consent.
+    uint64 public constant COMPARISON_TTL = 300;
     /// @dev How often an account may re-announce its rule state. `syncRule()` is how a user repairs a mirror
     /// that missed an event; it is not a way for a stranger with no position to make the shared reactive
     /// chain pay for logs. An address that never registered a rule gets no event at all, and an address that
@@ -162,6 +191,9 @@ contract PositionGuard is AbstractCallback {
     /// is fixed at deployment and visible in the deployment transaction, so no later owner action can
     /// repoint it at a contract that pays nothing.
     address public immutable pool;
+    /// @notice The second venue this guard re-reads at delivery. Also immutable, for the same reason: the
+    /// witness a sale is corroborated by is fixed at deployment and visible in the constructor calldata.
+    address public immutable comparisonPool;
     address public owner;
     bool public paused;
     /// @notice Rules currently armed across all users, capped so the mirror can always hold them all.
@@ -193,7 +225,8 @@ contract PositionGuard is AbstractCallback {
         address callbackSender_,
         ITestAsset weth_,
         ITestAsset usdc_,
-        address pool_
+        address pool_,
+        address comparisonPool_
     ) payable AbstractCallback(callbackProxy_, callbackSender_) {
         if (
             address(callbackProxy_) == address(0) || callbackSender_ == address(0) || address(weth_) == address(0)
@@ -213,6 +246,20 @@ contract PositionGuard is AbstractCallback {
         ) {
             revert PoolPairMismatch(token0, token1);
         }
+        // The comparison venue has to be a *different* market in the same pair. The same pool twice would
+        // turn the check into "does the venue agree with itself", which is exactly the reassurance a
+        // manipulated venue gives.
+        if (comparisonPool_ == address(0) || comparisonPool_ == pool_) revert InvalidComparisonPool(comparisonPool_);
+        address cToken0 = IPulsePool(comparisonPool_).token0();
+        address cToken1 = IPulsePool(comparisonPool_).token1();
+        if (
+            !(
+                (cToken0 == address(weth_) && cToken1 == address(usdc_))
+                    || (cToken0 == address(usdc_) && cToken1 == address(weth_))
+            )
+        ) {
+            revert PoolPairMismatch(cToken0, cToken1);
+        }
 
         uint8 usdcDecimals = usdc_.decimals();
         if (usdcDecimals > 18) revert ZeroAddress();
@@ -221,7 +268,9 @@ contract PositionGuard is AbstractCallback {
         weth = weth_;
         usdc = usdc_;
         pool = pool_;
-        // The guard holds the escrowed WETH, so it approves the venue once, here.
+        comparisonPool = comparisonPool_;
+        // The guard holds the escrowed WETH, so it approves the venue once, here. The comparison venue is
+        // only ever read, never approved: it receives nothing from this contract.
         if (!weth_.approve(pool_, type(uint256).max)) revert TransferFailed();
         emit PoolSet(pool_, block.timestamp);
         emit OwnershipTransferred(address(0), msg.sender);
@@ -473,6 +522,15 @@ contract PositionGuard is AbstractCallback {
             return;
         }
 
+        // The last gate before the money moves: the second venue is asked again, here, now. The mirror's
+        // corroboration happened on Lasna before the callback crossed; the cross-chain delay is precisely
+        // the window in which a witness can stop agreeing, and this chain is the only one that can see it.
+        (string memory lost, uint256 execPrice, uint256 comparisonPrice, ) = _corroboration();
+        if (bytes(lost).length != 0) {
+            _loseCorroboration(user_, rule, lost, execPrice, comparisonPrice, attemptId_);
+            return;
+        }
+
         _execute(user_, rule, minOut_, triggerPrice_, attemptId_);
     }
 
@@ -577,6 +635,30 @@ contract PositionGuard is AbstractCallback {
         return "";
     }
 
+    /// @dev The sale was refused because the second venue stopped backing the execution venue's price. The
+    /// attempt is counted (so an always-quiet witness cannot keep the two chains retrying for ever) and
+    /// reported in both vocabularies: the named event for the audit trail, and the refusal event the mirror
+    /// already understands, which re-arms the rule after its cooldown. The position is untouched.
+    function _loseCorroboration(
+        address user_,
+        Rule storage rule_,
+        string memory reason_,
+        uint256 execPrice_,
+        uint256 comparisonPrice_,
+        uint256 attemptId_
+    ) private {
+        rule_.attempts += 1;
+        rule_.updatedAt = uint64(block.timestamp);
+        emit CORROBORATION_LOST(
+            user_, reason_, execPrice_, comparisonPrice_, rule_.nonce, attemptId_, block.timestamp
+        );
+        if (rule_.attempts >= MAX_ATTEMPTS) {
+            _endRule(user_, rule_, rule_.amountWeth, reason_);
+            return;
+        }
+        emit RuleAttemptRefused(user_, reason_, rule_.nonce, attemptId_, rule_.attempts, block.timestamp);
+    }
+
     /// @dev A market refusal keeps the rule armed (the mirror re-evaluates on the next log and re-quotes
     /// from fresh reserves) until MAX_ATTEMPTS, after which the rule ends on both sides with a terminal
     /// `RuleFailed` naming its version.
@@ -636,6 +718,30 @@ contract PositionGuard is AbstractCallback {
         price_ = (usdcReserve * usdcScale * 1e18) / wethReserve;
     }
 
+    /// @notice The delivery-time corroboration, as the guard sees it right now: both venues' own prices, how
+    /// old the second venue's quote is, and whether a sale would be allowed through.
+    /// @dev The dashboard and any judge can call this without sending a transaction, so the check that
+    /// gates the sale is not something they have to take from the logs.
+    function corroboration()
+        external
+        view
+        returns (
+            uint256 execPrice_,
+            uint256 comparisonPrice_,
+            uint64 comparisonPublishedAt_,
+            uint16 deviationBps_,
+            bool corroborated_,
+            string memory reason_
+        )
+    {
+        (reason_, execPrice_, comparisonPrice_, comparisonPublishedAt_) = _corroboration();
+        corroborated_ = bytes(reason_).length == 0;
+        if (execPrice_ != 0 && comparisonPrice_ != 0) {
+            uint256 diff = execPrice_ > comparisonPrice_ ? execPrice_ - comparisonPrice_ : comparisonPrice_ - execPrice_;
+            deviationBps_ = uint16((diff * BPS) / execPrice_);
+        }
+    }
+
     /// @notice What the venue would pay for the user's position right now, and the user's own floors.
     function previewFloor(address user_)
         external
@@ -648,6 +754,66 @@ contract PositionGuard is AbstractCallback {
             expectedOut_ = IPulsePool(pool).quoteOut(address(weth), rule.amountWeth);
             userFloor_ = (expectedOut_ * (BPS - rule.maxSlippageBps)) / BPS;
             if (rule.minOutAbsolute > userFloor_) userFloor_ = rule.minOutAbsolute;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Corroboration at delivery
+    // ---------------------------------------------------------------------------------------------
+
+    /// @dev Asks both venues, on this chain, for their own price and the time they published it. Empty
+    /// reason means a sale is corroborated: the witness quoted within `COMPARISON_TTL` and is inside the band.
+    function _corroboration()
+        private
+        view
+        returns (string memory reason_, uint256 execPrice_, uint256 comparisonPrice_, uint64 publishedAt_)
+    {
+        (bool execOk, uint256 execPrice, ) = _venueReading(pool);
+        if (!execOk) return ("EXEC_VENUE_UNAVAILABLE", 0, 0, 0);
+        (bool compOk, uint256 compPrice, uint64 compAt) = _venueReading(comparisonPool);
+        if (!compOk) return ("COMPARISON_UNAVAILABLE", execPrice, 0, 0);
+        if (compAt == 0 || (block.timestamp > compAt && block.timestamp - compAt > COMPARISON_TTL)) {
+            return ("COMPARISON_STALE", execPrice, compPrice, compAt);
+        }
+        uint256 diff = execPrice > compPrice ? execPrice - compPrice : compPrice - execPrice;
+        if (diff * BPS > execPrice * MAX_VENUE_DEVIATION_BPS) {
+            return ("VENUES_DIVERGE", execPrice, compPrice, compAt);
+        }
+        return ("", execPrice, compPrice, compAt);
+    }
+
+    /// @dev One venue's testimony: its price (1e18-scaled USDC per WETH) and when it last published it.
+    /// @dev The publication time comes from the venue itself - `lastSyncAt()` for this project's pool, and
+    /// Uniswap V2's third reserve word (`blockTimestampLast`) for a real pair - so a venue brought in with a
+    /// single `addVenue` on the reactive side can still corroborate here. A venue that answers neither is
+    /// reported as unreadable rather than trusted.
+    function _venueReading(address venue_) private view returns (bool ok_, uint256 price_, uint64 publishedAt_) {
+        if (venue_ == address(0)) return (false, 0, 0);
+        (bool reservesOk, bytes memory reserves) =
+            venue_.staticcall(abi.encodeWithSelector(IPulsePool.getReserves.selector));
+        if (!reservesOk || reserves.length < 64) return (false, 0, 0);
+        uint256 reserve0 = _word(reserves, 0);
+        uint256 reserve1 = _word(reserves, 1);
+        // Uniswap V2 shape: getReserves() returns (reserve0, reserve1, blockTimestampLast).
+        if (reserves.length >= 96) publishedAt_ = uint64(_word(reserves, 2));
+        (bool stampOk, bytes memory stamp) =
+            venue_.staticcall(abi.encodeWithSelector(IPulsePool.lastSyncAt.selector));
+        if (stampOk && stamp.length >= 32) publishedAt_ = uint64(_word(stamp, 0));
+
+        (bool token0Ok, bytes memory token0Data) =
+            venue_.staticcall(abi.encodeWithSelector(IPulsePool.token0.selector));
+        if (!token0Ok || token0Data.length < 32) return (false, 0, publishedAt_);
+        bool wethIsToken0 = address(uint160(_word(token0Data, 0))) == address(weth);
+        uint256 wethReserve = wethIsToken0 ? reserve0 : reserve1;
+        uint256 usdcReserve = wethIsToken0 ? reserve1 : reserve0;
+        if (wethReserve == 0 || usdcReserve == 0) return (false, 0, publishedAt_);
+        price_ = (usdcReserve * usdcScale * 1e18) / wethReserve;
+        ok_ = true;
+    }
+
+    function _word(bytes memory data_, uint256 index_) private pure returns (uint256 value_) {
+        assembly {
+            value_ := mload(add(add(data_, 32), mul(index_, 32)))
         }
     }
 

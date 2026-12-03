@@ -50,6 +50,10 @@ REACTIVE_FAUCET = {
 }
 SYSTEM = "0x8888888888888888888888888888888888888888"
 
+# Lasna's base fee is a flat 100 gwei, so forge's default gas limit (with its buffer) prices the reactive
+# deployment above the node's 1 ETH per-transaction cap. Pinning both makes the fee what it will actually be.
+GAS_OVERRIDE = {"lasna": {"limit": "6000000", "price": "100000000000", "legacy": True}}
+
 USDC = 6
 WETH = 18
 E18 = 10**18
@@ -141,7 +145,52 @@ def wait_receipt(chain, tx_hash, timeout=180):
     raise SystemExit(f"receipt timeout: {tx_hash}")
 
 
+def artifact(contract):
+    name = contract.split("/")[-1]
+    with open(os.path.join(ROOT, "out", f"{name}.sol", f"{name}.json")) as handle:
+        return json.load(handle)
+
+
+def constructor_signature(contract):
+    name = contract.split("/")[-1]
+    abi = artifact(contract)["abi"]
+    for entry in abi:
+        if entry.get("type") == "constructor":
+            return "constructor(" + ",".join(i["type"] for i in entry["inputs"]) + ")"
+    return "constructor()"
+
+
+def cast_deploy(chain, contract, *ctor_args, value=None):
+    """Deploy with `cast`, which sends exactly the gas limit and price it is given.
+
+    `forge create` prices an EIP-1559 transaction at twice the base fee, and on Lasna that alone puts the
+    reactive deployment over the node's 1 ETH per-transaction ceiling - the transaction is rejected before
+    it is ever signed in. A legacy transaction at the chain's flat 100 gwei is what the network charges
+    anyway, and it fits.
+    """
+    overrides = GAS_OVERRIDE.get(chain, {})
+    cmd = ["cast", "send", "--rpc-url", RPC[chain], "--private-key", KEY, "--json"]
+    if overrides.get("limit"):
+        cmd += ["--gas-limit", overrides["limit"]]
+    if overrides.get("price"):
+        cmd += ["--gas-price", overrides["price"]]
+    if overrides.get("legacy"):
+        cmd += ["--legacy"]
+    if value:
+        cmd += ["--value", str(value)]
+    cmd += ["--create", artifact(contract)["bytecode"]["object"], constructor_signature(contract)]
+    cmd += [str(a) for a in ctor_args]
+    payload = parse_json(run(*cmd).stdout)
+    if payload.get("status") not in (1, "0x1", True):
+        raise SystemExit(f"deployment reverted: {payload.get('transactionHash')}")
+    wait_receipt(chain, payload["transactionHash"])
+    address = payload.get("contractAddress") or payload.get("deployedTo")
+    return address, payload["transactionHash"]
+
+
 def deploy(chain, contract, *ctor_args, value=None):
+    if GAS_OVERRIDE.get(chain, {}).get("legacy"):
+        return cast_deploy(chain, contract, *ctor_args, value=value)
     cmd = [
         "forge",
         "create",
@@ -161,18 +210,23 @@ def deploy(chain, contract, *ctor_args, value=None):
     multiplier = os.environ.get("GAS_MULTIPLIER")
     if multiplier:
         cmd += ["--gas-estimate-multiplier", multiplier]
+    overrides = GAS_OVERRIDE.get(chain, {})
     # A node charges the *gas limit*, not the gas used, when it checks that the sender can afford the
     # transaction. forge's default limit is generous; on a chain with a flat 100 gwei price that buffer is
     # itself unaffordable, so an explicit limit can be passed.
-    gas_limit = os.environ.get("DEPLOY_GAS_LIMIT")
+    gas_limit = os.environ.get("DEPLOY_GAS_LIMIT") or overrides.get("limit")
     if gas_limit:
         cmd += ["--gas-limit", gas_limit]
     # The node charges the balance against gas limit * maxFeePerGas, and forge derives a maxFee of about
     # twice the base fee unless told otherwise: on a chain with a flat 100 gwei price that doubles the
     # deposit a deployment needs. Pinning the price makes the check match what will actually be paid.
-    gas_price = os.environ.get("DEPLOY_GAS_PRICE")
+    gas_price = os.environ.get("DEPLOY_GAS_PRICE") or overrides.get("price")
     if gas_price:
         cmd += ["--gas-price", gas_price]
+    # A legacy transaction is priced at exactly `--gas-price`; an EIP-1559 one doubles the base fee into its
+    # max-fee cap, which is what pushes the reactive deployment over the node's per-transaction ceiling.
+    if overrides.get("legacy"):
+        cmd += ["--legacy"]
     payload = parse_json(run(*cmd).stdout)
     address = payload.get("deployedTo") or payload.get("contractAddress")
     return address, payload.get("transactionHash")
@@ -277,13 +331,13 @@ def cmd_contracts():
             weth,
             usdc,
             alpha,
+            beta,
             value=int(float(os.environ.get("GUARD_SEED", "0.00015")) * E18),
         )[0],
     )
 
-    # The guard was deployed already bound to ALPHA (immutable, pair-checked): there is no owner call
-    # that can repoint the address allowed to spend escrowed funds.
-
+    # The guard was deployed already bound to ALPHA as the venue it sells into and BETA as the venue it
+    # re-reads at delivery (both immutable, pair-checked): there is no owner call that can repoint either.
     # 7. Point the reactive contract at the guard and the execution venue.
     if "destination" not in state:
         tx = cast_send("lasna", reactive, "setDestination(uint256,address,uint16)", CHAIN["base"], guard, 100)
@@ -308,11 +362,15 @@ def cmd_contracts():
     guard_pool = cast_call("base", guard, "pool()").lower()[-40:]
     if guard_pool != alpha.lower()[-40:]:
         raise SystemExit(f"guard sells into {guard_pool}, the reactive side executes on {alpha} - refusing")
+    # The witness is immutable too, and the deployed BETA is the only address the run can prove anything about.
+    guard_witness = cast_call("base", guard, "comparisonPool()").lower()[-40:]
+    if guard_witness != beta.lower()[-40:]:
+        raise SystemExit(f"guard compares against {guard_witness}, the deployed BETA is {beta} - refusing")
     if state.get("callback_gas_limit"):
         mirrored = dec(cast_call("lasna", reactive, "callbackGasLimit()"))
         if mirrored != CALLBACK_GAS_LIMIT:
             raise SystemExit(f"reactive callback gas limit is {mirrored}, expected {CALLBACK_GAS_LIMIT}")
-    print(f"[ok] guard.pool() == ALPHA, callback gas limit {CALLBACK_GAS_LIMIT}")
+    print(f"[ok] guard.pool() == ALPHA, guard.comparisonPool() == BETA, callback gas limit {CALLBACK_GAS_LIMIT}")
 
     print("\nwired:")
     print(json.dumps(state, indent=2))
@@ -382,7 +440,24 @@ def cmd_rule():
 
 
 def rpc_logs(chain, address, topic0, from_block, to_block, topic1=None):
-    """eth_getLogs on a public RPC, returned as raw entries."""
+    """eth_getLogs on a public RPC, returned as raw entries.
+
+    The public endpoints refuse a wide range with HTTP 413, and Base Sepolia produces five blocks a second,
+    so a range measured in minutes is thousands of blocks. Query in windows and concatenate.
+    """
+    import urllib.request
+
+    entries = []
+    window = 200
+    start = max(1, from_block)
+    while start <= to_block:
+        end = min(start + window - 1, to_block)
+        entries.extend(_rpc_logs_window(chain, address, topic0, start, end, topic1))
+        start = end + 1
+    return entries
+
+
+def _rpc_logs_window(chain, address, topic0, from_block, to_block, topic1=None):
     import urllib.request
 
     params = {"address": address, "topics": [topic0] + ([topic1] if topic1 else []),
@@ -391,8 +466,11 @@ def rpc_logs(chain, address, topic0, from_block, to_block, topic1=None):
     request = urllib.request.Request(RPC[chain], data=body,
                                      headers={"Content-Type": "application/json",
                                               "User-Agent": "pulseguard-deploy/1.0"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        payload = json.loads(response.read())
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read())
+    except Exception:
+        return []
     if "error" in payload:
         return []
     return payload.get("result") or []
@@ -782,6 +860,186 @@ def cmd_fresh():
     print("state cleared: the next `contracts` run deploys everything from scratch")
 
 
+CORROBORATION_TOPIC = "CORROBORATION_LOST(address,string,uint256,uint256,uint256,uint256,uint256)"
+PROTECTED_TOPIC = "RuleProtected(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)"
+REFUSED_TOPIC = "RuleAttemptRefused(address,string,uint256,uint256,uint256,uint256)"
+
+
+def decode_reason(log_entry):
+    """The `reason` string of an event whose first dynamic argument sits after `head` static words."""
+    body = log_entry["data"][2:]
+    words_ = words("0x" + body)
+    offset = words_[0] * 2  # byte offset of the string body from the start of data
+    length = int(body[offset:offset + 64], 16)
+    return bytes.fromhex(body[offset + 64:offset + 64 + length * 2]).decode()
+
+
+def addr_topic(address_):
+    return "0x" + address_[2:].rjust(64, "0").lower()
+
+
+def find_logs(chain, address, signature, from_block, topic1=None, predicate=None, timeout=240):
+    """Polls eth_getLogs until at least one matching entry appears, returning the entry or None."""
+    t0 = topic0(signature)
+    deadline_at = time.time() + timeout
+    while time.time() < deadline_at:
+        head = latest_block(chain)
+        entries = rpc_logs(chain, address, t0, max(1, from_block), head, topic1)
+        for entry in entries:
+            if predicate is None or predicate(entry):
+                return entry
+        time.sleep(3)
+    return None
+
+
+def _guard_rule(state, user=None):
+    """The live rule as the guard holds it, plus the escrow behind it."""
+    user = user or os.environ.get("RULE_USER") or ADDRESS
+    w = words(cast_call("base", state["guard"], "ruleOf(address)", user, json_out=True))
+    return {
+        "user": user,
+        "amountWeth": w[0],
+        "stopPrice": w[1],
+        "nonce": w[2],
+        "slippage": w[3],
+        "minOutAbsolute": w[4],
+        "attempts": w[5],
+        "active": bool(w[6]),
+        "executed": bool(w[7]),
+        "updatedAt": w[8],
+        "lastAttempt": w[9],
+        "escrow": dec(cast_call("base", state["guard"], "balance(address)", user)),
+    }
+
+
+def cmd_corroborate():
+    """The finding this release answers, exercised on the two real chains.
+
+    The reactive side decides from a mirror of both venues; the callback then crosses a chain boundary,
+    and the mirror's picture can be stale or overtaken by the time the money is about to move. This run
+    shows the destination refusing on exactly that, and then recovering:
+
+      1. BETA is left quiet for longer than the guard's `COMPARISON_TTL`, so the witness on Base is old
+         while the mirror on Lasna still considers it inside its own (much longer) window.
+      2. ALPHA is pushed through the stop. Lasna corroborates with the quiet-but-still-valid BETA quote and
+         really delivers a callback: the refusal below is the destination's own finding, not the mirror's.
+      3. The guard refuses with `CORROBORATION_LOST(COMPARISON_STALE)`: nothing is sold, the rule keeps its
+         version and stays armed, one attempt is spent.
+      4. A dust trade republishes BETA; after the mirror's retry cooldown the next numbered decision lands
+         and the same rule version is protected. Refusal and recovery, both on chain.
+    """
+    state = load_state()
+    if not wait_mirror(state):
+        raise SystemExit("refusing to run: the armed rule is not visible on Lasna yet")
+
+    guard = state["guard"]
+    ttl = dec(cast_call("base", guard, "COMPARISON_TTL()"))
+    beta_sync = dec(cast_call("base", state["beta_pool"], "lastSyncAt()"))
+    quiet = int(time.time()) - beta_sync
+    print(f"BETA last published {quiet}s ago · the guard's delivery-time window is {ttl}s")
+    while quiet <= ttl + 30:
+        wait = ttl + 30 - quiet
+        print(f"  waiting {wait}s so the witness is genuinely quiet at delivery ...")
+        time.sleep(min(wait, 60))
+        beta_sync = dec(cast_call("base", state["beta_pool"], "lastSyncAt()"))
+        quiet = int(time.time()) - beta_sync
+
+    before = words(cast_call("base", guard, "corroboration()", json_out=True))
+    rule_before = _guard_rule(state)
+    escrow_before = rule_before["escrow"]
+    fires_before = dec(cast_call("lasna", state["reactive"], "fires()"))
+    print(f"guard view: ALPHA {before[0] / E18:,.2f} · BETA {before[1] / E18:,.2f} · "
+          f"BETA age {quiet}s · corroborated {bool(before[4])}")
+
+    # The crash: the execution venue alone is pushed through the stop.
+    start_block = latest_block("base")
+    amount_in = int(float(os.environ.get("TRIGGER_WETH", "3")) * E18)
+    crash_tx = cast_send(
+        "base", state["alpha_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+        state["base_weth"], amount_in, 0, ADDRESS, deadline(),
+    )
+    state.setdefault("triggers", []).append(crash_tx)
+    save_state(state)
+    print(f"ALPHA pushed through the stop: {crash_tx}")
+
+    # The mirror must really have delivered a callback for this to be a delivery-side finding.
+    head = latest_block("lasna")
+    delivered = False
+    deadline_at = time.time() + 180
+    while time.time() < deadline_at and not delivered:
+        fires = dec(cast_call("lasna", state["reactive"], "fires()"))
+        if fires > fires_before:
+            delivered = True
+            break
+        time.sleep(4)
+    print(f"  Lasna protections fired: {fires_before} -> {dec(cast_call('lasna', state['reactive'], 'fires()'))}"
+          f" ({'a callback was issued' if delivered else 'NO callback: the mirror refused first'})")
+
+    lost = find_logs("base", guard, CORROBORATION_TOPIC, start_block, topic1=addr_topic(rule_before["user"]))
+    if lost is None:
+        raise SystemExit("no CORROBORATION_LOST on Base Sepolia within 4 minutes")
+    reason = decode_reason(lost)
+    lost_words = words(lost["data"])
+    print(f"CORROBORATION_LOST on Base: {lost['transactionHash']} block {int(lost['blockNumber'], 16)}")
+    print(f"  reason {reason} · ALPHA {lost_words[1] / E18:,.2f} · BETA {lost_words[2] / E18:,.2f} · "
+          f"attempt {lost_words[4]}")
+
+    refused = find_logs("base", guard, REFUSED_TOPIC, start_block, topic1=addr_topic(rule_before["user"]))
+    rule_after = _guard_rule(state)
+    print(f"  rule still armed: {rule_after['active']} · escrow {rule_after['escrow'] / E18:,.2f} mWETH · "
+          f"attempts {rule_after['attempts']}")
+    print(f"  RuleAttemptRefused on Base: {refused['transactionHash'] if refused else '—'}")
+    if not rule_after["active"] or rule_after["attempts"] != 1 or rule_after["escrow"] != escrow_before:
+        raise SystemExit("the rule did not survive the refusal unchanged")
+
+    # The witness comes back: a dust trade republishes BETA without moving the market.
+    refresh = int(float(os.environ.get("TRIGGER_REFRESH_BETA_WETH", "0.02")) * E18)
+    refresh_tx = cast_send(
+        "base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+        state["base_weth"], refresh, 0, ADDRESS, deadline(),
+    )
+    state.setdefault("triggers", []).append(refresh_tx)
+    save_state(state)
+    print(f"BETA republished: {refresh_tx} ({refresh / E18:.3f} mWETH)")
+
+    # The mirror waits out its retry cooldown; one more trade is the log that re-evaluates the rule.
+    cooldown = dec(cast_call("lasna", state["reactive"], "RETRY_COOLDOWN()"))
+    print(f"  waiting {cooldown + 5}s for the mirror's retry cooldown ...")
+    time.sleep(cooldown + 5)
+    nudge = cast_send(
+        "base", state["beta_pool"], "swapExactIn(address,uint256,uint256,address,uint256)",
+        state["base_weth"], refresh, 0, ADDRESS, deadline(),
+    )
+    state.setdefault("triggers", []).append(nudge)
+    save_state(state)
+
+    paid = find_logs("base", guard, PROTECTED_TOPIC, start_block, topic1=addr_topic(rule_before["user"]))
+    if paid is None:
+        raise SystemExit("the retry after the refusal did not protect the rule within 4 minutes")
+    paid_words = words(paid["data"])
+    print(f"RuleProtected on the retry: {paid['transactionHash']} · sold {paid_words[0] / E18:,.2f} mWETH "
+          f"for {paid_words[1] / 1e6:,.2f} mUSDC · attempt {paid_words[5]}")
+
+    state.setdefault("corroborationRuns", []).append({
+        "user": rule_before["user"],
+        "nonce": rule_before["nonce"],
+        "crashTx": crash_tx,
+        "lostTx": lost["transactionHash"],
+        "lostBlock": int(lost["blockNumber"], 16),
+        "lostReason": reason,
+        "lostExecPrice": lost_words[1],
+        "lostComparisonPrice": lost_words[2],
+        "lostComparisonAge": quiet,
+        "refusedTx": refused["transactionHash"] if refused else None,
+        "refreshTx": refresh_tx,
+        "recoveredTx": paid["transactionHash"],
+        "recoveredBlock": int(paid["blockNumber"], 16),
+        "amountOut": paid_words[1],
+        "attemptId": paid_words[5],
+    })
+    save_state(state)
+
+
 COMMANDS = {
     "check": cmd_check,
     "fresh": cmd_fresh,
@@ -793,6 +1051,7 @@ COMMANDS = {
     "trigger": cmd_trigger,
     "control": cmd_control,
     "restore": cmd_restore,
+    "corroborate": cmd_corroborate,
     "status": cmd_status,
 }
 

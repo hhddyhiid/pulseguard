@@ -65,16 +65,35 @@ def block_number():
     return int(rpc("eth_blockNumber", []), 16)
 
 
+def price_from_sqrt_precise(sqrt_price_x96):
+    """USDC per WETH scaled 1e18, without the whole-dollar rounding the display path applies."""
+    return (sqrt_price_x96 * sqrt_price_x96 * 10**12 * E18) // (Q96 * Q96)
+
+
 def price_from_sqrt(sqrt_price_x96):
     """USDC per WETH from a Uniswap v3 sqrtPriceX96 (token0 = WETH 18dp, token1 = USDC 6dp), scaled 1e18."""
     whole = (sqrt_price_x96 * sqrt_price_x96 * 10**12) // (Q96 * Q96)
     return whole * E18
 
 
-def fetch_pool(venue, from_block, to_block, chunk=50_000):
+CHUNK = int(__import__("os").environ.get("RPC_CHUNK", "50000"))
+
+
+def fetch_pool(venue, from_block, to_block, chunk=None, partial_path=None):
+    """Read every Swap of one venue in the window, resuming where a previous run stopped.
+
+    The public RPC caps eth_getLogs at 50,000 blocks, and a week of Base is three million blocks, so the
+    read is necessarily a sequence of calls: the partial file keeps a run that hits a timeout going.
+    """
+    chunk = chunk or CHUNK
     address = VENUES[venue]["address"]
     out = []
     cursor = from_block
+    if partial_path and os.path.exists(partial_path):
+        out = json.load(open(partial_path))
+        if out:
+            cursor = out[-1][0] + 1
+            print(f"  {venue}: resuming at {cursor:,} with {len(out):,} swaps already read", flush=True)
     while cursor <= to_block:
         end = min(cursor + chunk - 1, to_block)
         logs = rpc("eth_getLogs", [{
@@ -87,9 +106,12 @@ def fetch_pool(venue, from_block, to_block, chunk=50_000):
             data = log["data"][2:]
             # Swap(address,address,int256,int256,uint160,uint128,int24)
             sqrt_price = int(data[128:192], 16)
-            out.append([int(log["blockNumber"], 16), price_from_sqrt(sqrt_price)])
+            liquidity = int(data[192:256], 16)
+            out.append([int(log["blockNumber"], 16), price_from_sqrt(sqrt_price), liquidity, sqrt_price])
         cursor = end + 1
         print(f"  {venue} {end:,} / {to_block:,}  ({len(out):,} swaps)", flush=True)
+        if partial_path:
+            json.dump(out, open(partial_path, "w"))
     return out
 
 
@@ -125,6 +147,14 @@ def quote_out(amount_weth, price):
     return amount_weth * price * 9_970 // 10_000
 
 
+def points(series):
+    """(block, price, liquidity, sqrtPriceX96) for any cache shape; older caches carry only the price."""
+    for row in series:
+        yield (row[0], row[1],
+               row[2] if len(row) > 2 else 0,
+               row[3] if len(row) > 3 else 0)
+
+
 def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trailing=False):
     """Run one rule over the window.
 
@@ -133,13 +163,14 @@ def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trai
     which case the owner re-arms the same distance below the exit) or it refuses and stays armed for
     the next crossing. Swaps that keep printing under the stop are not new crossings.
     """
-    exec_series, compare_series = series["exec"], series["compare"]
-    if not exec_series:
+    exec_points = list(points(series["exec"]))
+    compare_points = list(points(series["compare"]))
+    if not exec_points:
         return None
-    start_price = exec_series[0][1]
-    last_price = exec_series[-1][1]
-    window_low = min(price for _, price in exec_series)
-    window_high = max(price for _, price in exec_series)
+    start_price = exec_points[0][1]
+    last_price = exec_points[-1][1]
+    window_low = min(point[1] for point in exec_points)
+    window_high = max(point[1] for point in exec_points)
     stop = start_price * (10_000 - stop_bps) // 10_000
     band = constants["band_bps"]
     fresh_blocks = constants["quote_age_s"] * 5  # Base mainnet: 0.2 s blocks
@@ -152,10 +183,10 @@ def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trai
     stale_or_wide = 0
     widest_bps = 0
 
-    prices_by_block = dict(exec_series)
-    for block, price in exec_series:
-        while compare_index < len(compare_series) and compare_series[compare_index][0] <= block:
-            compare_last = compare_series[compare_index]
+    for index in range(len(exec_points)):
+        block, price, liquidity = exec_points[index][0], exec_points[index][1], exec_points[index][2]
+        while compare_index < len(compare_points) and compare_points[compare_index][0] <= block:
+            compare_last = compare_points[compare_index]
             compare_index += 1
         fresh = compare_last is not None and block - compare_last[0] <= fresh_blocks
         if fresh:
@@ -171,13 +202,14 @@ def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trai
                 fill6 = usd * 9_970 // 10_000 // 10**12  # mUSDC (6 dp)
                 min_out = fill6 * (10_000 - tolerance_bps) // 10_000
                 # what the sale would have got 5 blocks (1.0 s) later, the recorded delivery time
-                later = next((p for b, p in exec_series[exec_series.index([block, price]) + 1:]
-                              if b >= block + 5), price)
+                later = next((point[1] for point in exec_points[index + 1:] if point[0] >= block + 5), price)
                 fires.append({"block": block, "price": price, "fill": fill6 / E6,
                               "comparePrice": compare_last[1], "deviationBps": deviation,
                               "minOut": min_out / E6, "stop": stop / E18,
                               "delayPrice": later,
-                              "delayBps": (later - price) * 10_000 // price})
+                              "delayBps": (later - price) * 10_000 // price,
+                              "liquidity": liquidity, "sizeWeth": size_weth,
+                              "sqrtPrice": exec_points[index][3], "toleranceBps": tolerance_bps})
                 if not trailing:
                     break  # this user is out of the market
                 stop = price * (10_000 - stop_bps) // 10_000
@@ -190,7 +222,7 @@ def simulate(series, stop_bps, constants, size_weth=2.0, tolerance_bps=150, trai
         below = under
     if fires:
         exit_block = fires[-1]["block"]
-        post_low = min((price for block, price in exec_series if block >= exit_block), default=fires[-1]["price"])
+        post_low = min((point[1] for point in exec_points if point[0] >= exit_block), default=fires[-1]["price"])
         post_low_bps = (post_low - fires[-1]["price"]) * 10000 // fires[-1]["price"]
     else:
         post_low_bps = 0
@@ -240,7 +272,7 @@ def venue_disagreement(series, constants):
     stale = 0
     episodes = 0
     in_episode = False
-    for block, price in exec_series:
+    for block, price, _, _ in points(exec_series):
         while index < len(compare_series) and compare_series[index][0] <= block:
             last = compare_series[index]
             index += 1
@@ -262,6 +294,182 @@ def venue_disagreement(series, constants):
 
 
 # --------------------------------------------------------------------------------------------------
+# price impact and the sandwich boundary
+# --------------------------------------------------------------------------------------------------
+
+def sell_impact(sqrt_price_x96, liquidity, size_wei):
+    """Sell `size_wei` WETH into the venue as it stood at that block.
+
+    Uniswap v3 keeps its state as (sqrtPriceX96, L): the reserves local to the current range are
+    x = L * 2**96 / sqrtP (WETH, raw) and y = L * sqrtP / 2**96 (USDC, raw), a constant-product curve of
+    depth L. Selling dx of token0 gives
+
+        sqrtP' = L * 2**96 * sqrtP / (L * 2**96 + dx * sqrtP)
+        dy     = L * (sqrtP - sqrtP') / 2**96
+
+    so no external feed and no assumed depth is involved. Returns (dy_raw, average_price_1e18, impact_bps)
+    with the impact measured against the venue's own mid price before the sale - which is what a sandwich
+    takes, and what the owner's tolerance bounds.
+    """
+    sp, L = sqrt_price_x96, liquidity
+    mid = price_from_sqrt_precise(sp)
+    if L == 0 or size_wei == 0 or sp == 0:
+        return 0, mid, 0
+    sp_new = (L * sp * Q96) // (L * Q96 + size_wei * sp)
+    out_raw = (L * (sp - sp_new)) // Q96
+    average = (out_raw * E18 * E18) // (E6 * size_wei)
+    impact_bps = (mid - average) * 10_000 // mid if mid else 0
+    return out_raw, average, impact_bps
+
+
+def impact_table(fire, sizes=(0.5, 1, 2, 5, 10, 25)):
+    """What the same sale costs at different sizes, at the depth the pool actually had."""
+    sp = fire.get("sqrtPrice")
+    L = fire.get("liquidity") or 0
+    if not sp or not L:
+        return []
+    rows = []
+    for size in sizes:
+        size_wei = int(size * E18)
+        out_raw, average, impact_bps = sell_impact(sp, L, size_wei)
+        notional = size * fire["price"] / 1e18
+        rows.append({
+            "sizeWeth": size,
+            "out": out_raw / E6,
+            "average": average / E18,
+            "impactBps": impact_bps,
+            "costUsdc": (impact_bps / 10_000) * notional,
+            "notionalUsdc": notional,
+            # the fee the venue charges on the input, and what the slippage tolerance would allow
+            "feeBps": 5,
+        })
+    return rows
+
+
+def largest_size_within(tolerance_bps, sqrt_price, liquidity, price, ceiling=500.0):
+    """The biggest sale whose own impact still clears this tolerance: the practical position ceiling."""
+    lo, hi = 0.0, ceiling
+    if sell_impact(sqrt_price, liquidity, int(hi * E18))[2] <= tolerance_bps:
+        return ceiling
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if sell_impact(sqrt_price, liquidity, int(mid * E18))[2] <= tolerance_bps:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def sandwich(fire, front_weth, fee_bps=5):
+    """What a front-run of `front_weth` does to a *seller's* protection, and what the attacker gets.
+
+    A stop-loss sells, so the profitable order is the mirror image of the usual story: the attacker
+    sells WETH first (pushing the price down), the protection then fills at the worse price, and the
+    attacker buys the WETH back afterwards at the price the sale left behind. Both attacker legs pay the
+    venue's fee. The owner's loss is measured against the pool's mid price before the sandwich, which is
+    the quantity the owner's own tolerance bounds.
+    """
+    sp = fire.get("sqrtPrice")
+    L = fire.get("liquidity") or 0
+    size_wei = int(fire["sizeWeth"] * E18)
+    front_wei = int(front_weth * E18)
+    if not sp or not L or front_wei == 0:
+        return None
+    keep = (10_000 - fee_bps) / 10_000
+    mid = price_from_sqrt_precise(sp)
+
+    # 1. the attacker sells WETH first
+    sp1 = (L * sp * Q96) // (L * Q96 + front_wei * sp)
+    usdc_out = (L * (sp - sp1)) // Q96
+
+    # 2. the protection sells into the price the attacker left behind
+    out_raw, average, impact_bps = sell_impact(sp1, L, size_wei)
+    spot_at_fill = price_from_sqrt_precise(sp1)
+
+    # 3. the attacker buys the WETH back with what the front-run paid, at the price our sale left
+    sp2 = (L * sp1 * Q96) // (L * Q96 + size_wei * sp1)
+    buy_in = int(usdc_out * keep)
+    sp3 = sp2 + buy_in * Q96 // L
+    weth_back = (L * (sp3 - sp2) * Q96) // (sp3 * sp2)
+
+    profit_usdc = (weth_back - front_wei) * mid // E18 / 1e18
+    notional = fire["sizeWeth"] * mid / 1e18
+    # The owner's loss is measured against the mid price *before* the front-run, because that is the price
+    # the reactive side computed its floor from: the guard refuses a fill below that floor.
+    total_loss_bps = (mid - average) * 10_000 // mid if mid else 0
+    owner_loss = total_loss_bps / 10_000 * notional
+    tolerance = fire.get("toleranceBps") or 10_000
+    return {
+        "frontWeth": front_weth,
+        "frontUsdc": front_weth * mid / 1e18,
+        "fillAverage": average / 1e18,
+        "impactBps": impact_bps,
+        "ownerLossBps": total_loss_bps,
+        "ownerLossUsdc": owner_loss,
+        "attackerProfitUsdc": profit_usdc,
+        "ownerNotionalUsdc": notional,
+        "toleranceBps": tolerance,
+        "clearsFloor": total_loss_bps <= tolerance,
+    }
+
+
+def sandwich_boundary(fire, tolerances=(50, 100, 150, 200), victim=25.0):
+    """The three walls a sandwich meets, at the depth of the recorded crossing.
+
+    The victim is priced at `victim` WETH - a position big enough that moving the pool around it is worth
+    a searcher's capital, so the numbers are not rounding errors - and the search looks for the front-run
+    that maximises the attacker's profit at each owner tolerance.
+
+    1. The owner's own tolerance: a fill below it is refused, so the most a sandwich can take is bounded
+       by that tolerance times the notional, whatever the searcher's capital.
+    2. The delivery-time band: a front-run large enough to move the execution venue 10% away from the
+       second venue is refused before any money moves.
+    3. The pool's depth: moving a deep pool far takes capital that is exposed to the back-run.
+    """
+    sp = fire.get("sqrtPrice")
+    L = fire.get("liquidity") or 0
+    mid = price_from_sqrt_precise(sp) if sp else 0
+    if not sp or not L:
+        return {"rows": [], "bandVetoUsdc": None, "victimWeth": victim}
+    sizes = [0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640]
+    rows = []
+    for tolerance in tolerances:
+        best = None
+        for front in sizes:
+            result = sandwich(dict(fire, toleranceBps=tolerance, sizeWeth=victim), front)
+            # Only a sandwich whose fill still clears the owner's floor can take anything at all: past that
+            # point the guard refuses the sale and the searcher is left holding the front-run.
+            if result and result["clearsFloor"] and (
+                best is None or result["attackerProfitUsdc"] > best["attackerProfitUsdc"]
+            ):
+                best = result
+        notional = victim * mid / 1e18
+        rows.append({
+            "toleranceBps": tolerance,
+            "best": best,
+            "capUsdc": notional * tolerance / 10_000,
+            "notionalUsdc": notional,
+        })
+    # the front-run that pushes the execution venue out of the 10% band against the second venue
+    band_veto = None
+    for front in range(5_000, 2_000_001, 5_000):
+        sp1 = sp + int(front * 10**6 * 0.9995) * Q96 // L
+        moved = price_from_sqrt_precise(sp1)
+        if abs(moved - mid) * 10_000 // mid > 1_000:
+            band_veto = front
+            break
+    recorded = None
+    for front in sizes:
+        candidate = sandwich(dict(fire, toleranceBps=fire.get("toleranceBps") or 150), front)
+        if candidate and candidate["clearsFloor"] and (
+            recorded is None or candidate["attackerProfitUsdc"] > recorded["attackerProfitUsdc"]
+        ):
+            recorded = candidate
+    return {"rows": rows, "bandVetoUsdc": band_veto, "victimWeth": victim,
+            "recordedSize": fire.get("sizeWeth"), "recordedAt25k": recorded}
+
+
+# --------------------------------------------------------------------------------------------------
 # commands
 # --------------------------------------------------------------------------------------------------
 
@@ -274,8 +482,11 @@ def cmd_fetch(days, only=None):
     meta = {"fromBlock": start, "toBlock": end, "days": days, "rpc": RPC, "fetchedAt": int(time.time())}
     for venue in ([only] if only else VENUES):
         print(f"fetching {venue} ({VENUES[venue]['address']})")
-        series = fetch_pool(venue, start, end)
+        partial = os.path.join(CACHE, f"{venue}-{days}d.partial.json")
+        series = fetch_pool(venue, start, end, partial_path=partial)
         json.dump(series, open(os.path.join(CACHE, f"{venue}-{days}d.json"), "w"))
+        if os.path.exists(os.path.join(CACHE, f"{venue}-{days}d.partial.json")):
+            os.remove(os.path.join(CACHE, f"{venue}-{days}d.partial.json"))
         meta[venue] = len(series)
         print(f"  {venue}: {len(series):,} swaps -> cache")
     json.dump(meta, open(os.path.join(CACHE, f"meta-{days}d.json"), "w"), indent=2)
@@ -296,6 +507,26 @@ def cmd_run(days, as_json=False):
     constants = load_contract_constants()
     results = summarize_window(series, constants)
     meta = json.load(open(os.path.join(CACHE, f"meta-{days}d.json")))
+    impact = {}
+    for key, result in results.items():
+        fires = (result or {}).get("fires") or []
+        if not fires or not fires[0].get("sqrtPrice"):
+            continue
+        fire = fires[0]
+        impact[str(key)] = {
+            "block": fire["block"],
+            "price": fire["price"],
+            "sizeWeth": fire["sizeWeth"],
+            "toleranceBps": fire["toleranceBps"],
+            "liquidity": fire["liquidity"],
+            "sqrtPrice": fire["sqrtPrice"],
+            "rows": impact_table(fire),
+            "largestWithin": {
+                str(tolerance): largest_size_within(tolerance, fire["sqrtPrice"], fire["liquidity"], fire["price"])
+                for tolerance in (50, 100, 150, 200)
+            },
+            "sandwich": sandwich_boundary(fire),
+        }
     payload = {
         "window": {"fromBlock": meta["fromBlock"], "toBlock": meta["toBlock"], "days": days},
         "venues": VENUES,
@@ -303,6 +534,7 @@ def cmd_run(days, as_json=False):
         "swaps": {key: len(value) for key, value in series.items()},
         "results": {str(key): value for key, value in results.items()},
         "venueStats": venue_disagreement(series, constants),
+        "impact": impact,
         "generatedAt": int(time.time()),
     }
     os.makedirs(os.path.join(ROOT, "analysis"), exist_ok=True)
@@ -378,9 +610,102 @@ def write_markdown(payload):
         lines.append(f"At the 5% crossing the sale would have filled **1.0 s later** (5 Base blocks, the "
                      f"measured delivery time) at {fire['delayPrice']/E18:,.2f} — "
                      f"{fire['delayBps']/100:+.2f}% from the trigger price — and the pool charges its own "
-                     f"**5 bps** fee, which the fill above already includes. A 2 mWETH sale is a rounding "
-                     f"error against this pool's depth, so no price-impact model is claimed beyond the fee.")
+                     f"**5 bps** fee, which the fill above already includes. The delivery delay itself is "
+                     f"therefore not the risk; the position's own size against the depth is, and the next "
+                     f"section prices exactly that.")
     lines.append("")
+    impact = payload.get("impact") or {}
+    if "500" in impact:
+        table = impact["500"]
+        lines.append("## What the sale itself costs, at the depth the pool actually had")
+        lines.append("")
+        lines.append("A stop-loss is only worth its trigger if the fill survives its own size. Uniswap v3 keeps its "
+                     "state as `(sqrtPriceX96, L)`; the reserves local to the current range are a constant-product "
+                     "curve of depth `L`, so the *same* sale can be priced against the pool as it stood at the "
+                     "crossing, with no assumed depth and no external feed. Below is the 5% stop's crossing "
+                     f"(block {table['block']:,}, mid {table['price']/E18:,.2f} USDC/WETH, "
+                     f"L = {table['liquidity']:,}):")
+        lines.append("")
+        lines.append("| Sale | Notional | USDC out | Average price | Impact vs mid | Impact cost |")
+        lines.append("| ---: | ---: | ---: | ---: | ---: | ---: |")
+        for row in table["rows"]:
+            lines.append(f"| {row['sizeWeth']:,.2f} WETH | {row['notionalUsdc']:,.0f} USDC | "
+                         f"{row['out']:,.2f} | {row['average']:,.2f} | {row['impactBps']/100:.3f}% | "
+                         f"{row['costUsdc']:,.2f} USDC |")
+        lines.append("")
+        lines.append("Impact is paid to the pool, not to a keeper, and it is measured against the pool's own mid "
+                     "price: the same curve a sandwich would lean on. The venue's own fee (5 bps on the input for "
+                     "this pool) is on top of it and is already inside the recorded fill.")
+        lines.append("")
+        lines.append("### Slippage sensitivity: how big a position the owner's tolerance can carry")
+        lines.append("")
+        lines.append("| Owner's tolerance | Largest sale whose impact still clears it |")
+        lines.append("| ---: | ---: |")
+        for tolerance, size in table["largestWithin"].items():
+            lines.append(f"| {int(tolerance)/100:.2f}% | {size:,.2f} WETH |")
+        lines.append("")
+        lines.append("This is the number that decides whether a rule is protection or fiction: a tolerance far "
+                     "below the impact of the position size makes the guard refuse every crossing it was armed "
+                     "for, and the position is never sold. The recorded run's 2 mWETH is two orders of magnitude "
+                     "inside the ceiling, which is why the fill lands within a few bps of the trigger price.")
+        lines.append("")
+        boundary = table["sandwich"]
+        if boundary.get("rows"):
+            lines.append("## The sandwich boundary")
+            lines.append("")
+            lines.append("A sandwich has to move the pool to take anything, and it pays the venue's fee on both "
+                         "legs. The victim here is priced at "
+                         f"{boundary['victimWeth']:,.0f} WETH ({boundary['rows'][0]['notionalUsdc']:,.0f} USDC of "
+                         "notional) - a position where moving the market is worth a searcher's capital - and the "
+                         "best front-run is searched at each owner tolerance, at the depth this crossing had.")
+            lines.append("")
+            lines.append("| Owner's tolerance | Best front-run | Attacker profit | Owner's loss at that fill | "
+                         "What the tolerance allows | Owner's fill clears the floor? |")
+            lines.append("| ---: | ---: | ---: | ---: | ---: | --- |")
+            for row in boundary["rows"]:
+                best = row.get("best")
+                if not best:
+                    continue
+                lines.append(f"| {row['toleranceBps']/100:.2f}% | {best['frontUsdc']:,.0f} USDC | "
+                             f"{best['attackerProfitUsdc']:,.2f} USDC | {best['ownerLossUsdc']:,.2f} USDC | "
+                             f"{row['capUsdc']:,.2f} USDC | "
+                             f"{'yes — the sale happens' if best['clearsFloor'] else 'no — refused'} |")
+            lines.append("")
+            lines.append("Read the table as a bound, not a forecast: at every tolerance the best sandwich stops "
+                         "just short of the number in the \"what the tolerance allows\" column, because a fill "
+                         "past it is refused outright and the searcher is left holding the front-run. That is the "
+                         "whole of what the owner's slippage setting buys - a cap on how much a sandwich can cost "
+                         "them - and a tighter tolerance caps it lower at the price of refusing fills the owner "
+                         "might have wanted. The attacker's profit is not separately bounded by it: it scales with "
+                         "the front-run, which is why the cap has to exist.")
+            lines.append("")
+            if boundary.get("bandVetoUsdc"):
+                lines.append(f"A front-run of about **{boundary['bandVetoUsdc']:,.0f} USDC** is what it takes to "
+                             "move the execution venue 10% away from the second venue at this depth - and that is "
+                             "exactly the move the delivery-time corroboration refuses before any money moves. So "
+                             "the attack has three walls, in order: the owner's tolerance caps what a successful "
+                             "sandwich can take, the second venue vetoes the dislocated case outright, and the "
+                             "position is never larger than the depth it is sold into.")
+            else:
+                lines.append("Even a 2,000,000 USDC front-run does not move this pool out of the 10% band, which is "
+                             "the other half of the answer: on a deep venue the band is not the binding wall, the "
+                             "owner's tolerance is.")
+            recorded = boundary.get("recordedAt25k")
+            if recorded:
+                lines.append("")
+                lines.append(f"At the size the recorded run actually sold ({boundary['recordedSize']:,.2f} mWETH), the "
+                             f"most a sandwich can take while still clearing the owner's floor is a front-run of "
+                             f"{recorded['frontWeth']:,.2f} WETH ({recorded['frontUsdc']:,.0f} USDC), which returns "
+                             f"the attacker **{recorded['attackerProfitUsdc']:,.2f} USDC** and costs the owner "
+                             f"{recorded['ownerLossUsdc']:,.2f} USDC - against a notional of "
+                             f"{recorded['ownerNotionalUsdc']:,.0f} USDC. The position is a rounding error against "
+                             "this pool, which is the honest reason a small position is not sandwich bait; the "
+                             "table above is what protects it once it is no longer small.")
+            lines.append("")
+            lines.append("What this analysis does *not* claim: it prices a sandwich on one venue. A searcher who "
+                         "also trades the second venue would move both and keep the corroboration alive - which is "
+                         "why the guard's floor, not the band, is the wall that actually protects the user.")
+            lines.append("")
     lines.append("## How far apart the two real venues were")
     lines.append("")
     lines.append(f"At every one of the {stats['swaps']:,} swaps, the comparison venue's latest quote was compared with "

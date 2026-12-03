@@ -15,6 +15,7 @@ contract GuardFuzzTest is Test {
     TestAsset internal usdc;
     TestAsset internal weth;
     PulsePool internal pool;
+    PulsePool internal beta;
     PositionGuard internal guard;
 
     address payable internal proxy = payable(makeAddr("callbackProxy"));
@@ -30,7 +31,8 @@ contract GuardFuzzTest is Test {
         usdc = new TestAsset("Mock USD Coin", "mUSDC", 6, address(this));
         weth = new TestAsset("Mock Wrapped Ether", "mWETH", 18, address(this));
         pool = new PulsePool(address(usdc), address(weth), 30);
-        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool));
+        beta = new PulsePool(address(usdc), address(weth), 30);
+        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool), address(beta));
 
         usdc.mint(lp, 1_000_000e6);
         weth.mint(lp, 500e18);
@@ -38,6 +40,9 @@ contract GuardFuzzTest is Test {
         usdc.approve(address(pool), type(uint256).max);
         weth.approve(address(pool), type(uint256).max);
         pool.addLiquidity(200_000e6, 80e18, 0, block.timestamp + 1 hours);
+        usdc.approve(address(beta), type(uint256).max);
+        weth.approve(address(beta), type(uint256).max);
+        beta.addLiquidity(200_000e6, 80e18, 0, block.timestamp + 1 hours);
         vm.stopPrank();
 
         weth.mint(alice, 10e18);

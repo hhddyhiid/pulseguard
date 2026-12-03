@@ -1,6 +1,6 @@
 # Test report — PulseGuard
 
-Generated with `forge test` on 2026-12-03: **159 passed / 0 failed** (159 tests). Regenerate with `python3 ops/test_report.py`.
+Generated with `forge test` on 2026-12-04: **167 passed / 0 failed** (167 tests). Regenerate with `python3 ops/test_report.py`.
 
 | Suite | Test | Result |
 | --- | --- | --- |
@@ -31,6 +31,14 @@ Generated with `forge test` on 2026-12-03: **159 passed / 0 failed** (159 tests)
 | PositionGuardTest | `test_cancelRule_freesThePosition()` | PASS |
 | PositionGuardTest | `test_cancelRule_namesTheVersionItCancels()` | PASS |
 | PositionGuardTest | `test_constructorBindsThePoolToThisPair()` | PASS |
+| PositionGuardTest | `test_corroboration_isBoundToASecondDistinctVenue()` | PASS |
+| PositionGuardTest | `test_corroboration_lossSpendsTheAttemptBudget()` | PASS |
+| PositionGuardTest | `test_corroboration_paysWhenBothVenuesAgree()` | PASS |
+| PositionGuardTest | `test_corroboration_refusesAQuietWitnessAndRecoversOnTheNextAttempt()` | PASS |
+| PositionGuardTest | `test_corroboration_refusesAVenueOutsideTheBand()` | PASS |
+| PositionGuardTest | `test_corroboration_refusesAVenueThatCannotTestify()` | PASS |
+| PositionGuardTest | `test_corroboration_rejectsAWitnessOfAnotherPair()` | PASS |
+| PositionGuardTest | `test_corroboration_rejectsTheSamePoolTwice()` | PASS |
 | PositionGuardTest | `test_duplicateDeliveryIsDiscardedAndCostsNoAttempt()` | PASS |
 | PositionGuardTest | `test_expiredDecisionIsDiscardedAndCostsNoAttempt()` | PASS |
 | PositionGuardTest | `test_fillNeverLandsBelowTheAbsoluteFloor()` | PASS |

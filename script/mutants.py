@@ -45,6 +45,23 @@ MUTANTS = [
     # =====================================================================================
     # PositionGuard.sol - the vault that holds the money
     # =====================================================================================
+    # -- the delivery-time corroboration (this release) -------------------------------------------------------
+    (900, 'src/guard/PositionGuard.sol', 'DELETE',
+     'if (compAt == 0 || (block.timestamp > compAt && block.timestamp - compAt > COMPARISON_TTL)) {',
+     'if (false) {', 'the comparison venue freshness window at delivery'),
+    (901, 'src/guard/PositionGuard.sol', 'DELETE',
+     'if (diff * BPS > execPrice * MAX_VENUE_DEVIATION_BPS) {',
+     'if (false) {', 'the venue band re-checked at delivery'),
+    (902, 'src/guard/PositionGuard.sol', 'DELETE',
+     'if (bytes(lost).length != 0) {',
+     'if (false) {', 'refusing the sale when corroboration is lost'),
+    (903, 'src/guard/PositionGuard.sol', 'DELETE',
+     'if (comparisonPool_ == address(0) || comparisonPool_ == pool_) revert InvalidComparisonPool(comparisonPool_);',
+     'if (false) revert InvalidComparisonPool(comparisonPool_);', 'requiring a distinct comparison venue'),
+    (904, 'src/guard/PositionGuard.sol', 'CONST', 'uint64 public constant COMPARISON_TTL = 300;',
+     'uint64 public constant COMPARISON_TTL = 0;', 'the comparison window itself'),
+    (905, 'src/amm/PulsePool.sol', 'DELETE', 'lastSyncAt = uint64(block.timestamp);\n        emit Swap(',
+     'emit Swap(', "stamping the venue's publication time on a trade"),
     # -- DELETE ----------------------------------------------------------------------------------------------
     (1, 'src/guard/PositionGuard.sol', 'DELETE', 'if (rule_.minOutAbsolute > effectiveMinOut) effectiveMinOut = rule_.minOutAbsolute;',
      'if (false) effectiveMinOut = rule_.minOutAbsolute;', "the user's absolute floor"),
@@ -675,6 +692,19 @@ MUTANTS = [
 ]
 
 
+def require_clean_tree():
+    """Refuse to run on a dirty tree.
+
+    The sweep works by editing a source file and then reverting it with `git checkout --`. On a tree with
+    uncommitted work that revert would silently destroy the work instead of restoring it, so the script stops
+    before touching anything.
+    """
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", "src/"], cwd=ROOT,
+                           capture_output=True, text=True).stdout.strip()
+    if dirty:
+        raise SystemExit("script/mutants.py edits and reverts src/ with git; commit or stash first:\n" + dirty)
+
+
 def sh(cmd: str, timeout: int = 900) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
 
@@ -702,6 +732,7 @@ def run_suite() -> tuple[str, str]:
 
 
 def main() -> int:
+    require_clean_tree()
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", type=int, default=None)
     ap.add_argument("--cat", choices=OPERATORS, default=None)
