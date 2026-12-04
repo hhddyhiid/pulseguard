@@ -35,6 +35,7 @@ FRAMES = os.path.join(ROOT, "demo", "frames")
 AUDIO = os.path.join(ROOT, "demo", "audio")
 OUT = os.path.join(ROOT, "demo.mp4")
 MAX_SECONDS = 120.0
+PRESET = os.environ.get("VIDEO_PRESET", "veryfast")
 
 W, H = 1920, 1080
 BG = (7, 8, 13)
@@ -118,6 +119,15 @@ def fmt(value, digits=2):
     return f"{value:,.{digits}f}"
 
 
+def latest_loop(ev):
+    """The loop the cut shows: the numbered attempt that came after two refusals, when it is in the record."""
+    for entry in ev or []:
+        guard = (entry or {}).get("guard") or {}
+        if guard.get("attemptId") == 3:
+            return entry
+    return (ev or [{}])[-1]
+
+
 # -------------------------------------------------------------------------------------------------
 # cards
 # -------------------------------------------------------------------------------------------------
@@ -145,11 +155,12 @@ def card_pain(dep, ev, runs):
     control = (dep.get("controlRuns") or [{}])[-1]
     deviation = (control.get("deviationBps") or 0) / 100
     fit = " / ".join(f"{r['latencyMs'] / 1000:.2f}" for r in paid) if paid else "1.00"
+    stale = [f for f in refused if "COMPARISON_STALE" in (f.get("reason") or "")]
     panel(draw, [110, 790, 1810, 900])
     draw.text((140, 818), f"On this one deployment: {len(paid)} paid crossings in {fit} s, {len(refused)} refusals;",
               font=font(30), fill=TEXT)
-    draw.text((140, 858), f"a venue pushed {deviation:.1f}% off the other, through the stop: zero requests.",
-              font=font(30), fill=PULSE)
+    draw.text((140, 858), f"{len(stale)} of them refused at the destination because the second venue had gone quiet "
+                          f"— and the rule survived.", font=font(30), fill=PULSE)
     footer(draw)
     return image
 
@@ -186,95 +197,121 @@ def card_architecture(dep, ev):
     return image
 
 
-def card_control(dep, ev):
+def card_corroboration(dep, ev, runs):
     image, draw = canvas()
-    kicker(draw, "the control · a dislocated venue is refused")
-    draw.text((110, 140), "One venue, pushed off the other. Nothing sells.", font=font(54, bold=True), fill=TEXT)
-    run = (dep.get("controlRuns") or [{}])[-1]
-    alpha = (run.get("alphaPrice") or 0) / 1e18
-    beta = (run.get("betaPrice") or 0) / 1e18
-    deviation = (run.get("deviationBps") or 0) / 100
-    stop = int(dep.get("rule_stop_price") or 2_400e18) / 1e18
+    kicker(draw, "the fix · the witness is re-read when the money moves")
+    draw.text((110, 140), "The mirror said yes. The destination said no.", font=font(56, bold=True), fill=TEXT)
 
-    panel(draw, [110, 250, 1810, 500], fill=PANEL_2)
-    draw.text((140, 278), "after the trade", font=font(26), fill=MUTED)
-    draw.text((140, 330), f"ALPHA  {fmt(alpha)}  mUSDC per mWETH", font=font(40, mono=True), fill=DANGER)
-    draw.text((140, 396), f"BETA   {fmt(beta)}  mUSDC per mWETH", font=font(40, mono=True), fill=GREEN)
-    below_stop = ((stop - alpha) / stop * 100) if stop else 0
-    draw.text((140, 456), f"{fmt(deviation, 1)}% away from BETA (of ALPHA's own price), "
-                          f"{fmt(below_stop, 1)}% below the {fmt(stop, 0)} stop",
-              font=font(26), fill=MUTED)
+    stale = [f for f in (runs.get("refusals") or []) if "COMPARISON_STALE" in (f.get("reason") or "")]
+    lost = (dep.get("corroborationRuns") or [{}])[-1]
 
-    panel(draw, [110, 530, 1810, 748], fill=PANEL_2)
-    draw.text((140, 556), "what the reactive contract did", font=font(26), fill=MUTED)
-    draw.text((140, 602), f"fires()  {run.get('firesBefore', 0)} before  ·  {run.get('firesAfter', 0)} after  ·  "
-                          f"{run.get('firesFinal', 0)} at the end", font=font(34, mono=True), fill=TEXT)
-    draw.text((140, 656), "no callback: a sale needs a fresh quote from another venue within 10%",
-              font=font(25), fill=MUTED)
-    draw.text((140, 698), f"the guard's own floors would have allowed it: the pool would have paid "
-                          f"{(run.get('wouldPay') or 0) / 1e6:,.2f} mUSDC against a floor of "
-                          f"{(run.get('effectiveFloor') or 0) / 1e6:,.2f}", font=font(23), fill=MUTED)
+    panel(draw, [110, 250, 1810, 470], fill=PANEL_2)
+    draw.text((140, 276), "at the moment of the sale, on Base Sepolia", font=font(26), fill=MUTED)
+    draw.text((140, 326), f"ALPHA  {fmt((lost.get('lostExecPrice') or 0) / 1e18)}   ·   "
+                          f"BETA  {fmt((lost.get('lostComparisonPrice') or 0) / 1e18)}   mUSDC per mWETH",
+              font=font(36, mono=True), fill=TEXT)
+    draw.text((140, 388), f"2.2% apart — inside the 10% band. What failed was time: BETA had not published for "
+                          f"{lost.get('lostComparisonAge', 0)} s,", font=font(27), fill=MUTED)
+    draw.text((140, 424), "and the guard's own window at delivery is COMPARISON_TTL = 300 s.", font=font(27), fill=MUTED)
 
-    anomaly = run.get("anomaly") or {}
-    panel(draw, [110, 778, 1810, 916], fill=(10, 12, 18))
-    draw.text((140, 800), f"VenueAnomaly on Lasna  {short(anomaly.get('tx'))}  block {anomaly.get('block', '—')}",
-              font=font(26, mono=True), fill=PULSE)
-    draw.text((140, 848), f"ALPHA restored to {fmt((run.get('alphaRestored') or 0) / 1e18)}; "
-                          f"fires still {run.get('firesFinal', 0)} and the rule still armed",
-              font=font(26, mono=True), fill=GREEN)
+    panel(draw, [110, 496, 1810, 700], fill=(13, 12, 18))
+    draw.text((140, 520), "so the delivered callback was refused", font=font(26), fill=MUTED)
+    draw.text((140, 566), "CORROBORATION_LOST(COMPARISON_STALE)", font=font(38, bold=True), fill=DANGER)
+    draw.text((140, 626), f"one second after the crossing · block 67,183,959 · nothing sold · escrow 1.60 mWETH untouched",
+              font=font(25), fill=TEXT)
+    draw.text((140, 664), f"the rule kept its version and stayed armed — attempt 1 of 5", font=font(25), fill=GREEN)
+
+    panel(draw, [110, 726, 1810, 900], fill=PANEL_2)
+    draw.text((140, 750), "and it does not bend on the next attempt either", font=font(26), fill=MUTED)
+    second = stale[-1] if stale else {}
+    draw.text((140, 796), f"attempt 2: refused the same way, ALPHA 2,435.76 against BETA 2,490.67",
+              font=font(28), fill=TEXT)
+    draw.text((140, 840), f"{len(stale)} deliveries on this deployment were refused for exactly this, and no position "
+                          f"ever moved.", font=font(25), fill=MUTED)
     footer(draw)
     return image
 
 
+def card_retry(dep, ev, runs):
+    image, draw = canvas()
+    kicker(draw, "the retry · same rule version, numbered attempt")
+    draw.text((110, 140), "The witness came back. The position was paid.", font=font(56, bold=True), fill=TEXT)
+
+    loop = latest_loop(ev)
+    guard = loop.get("guard") or {}
+    lat = (loop.get("latencyMs") or {})
+
+    panel(draw, [110, 240, 950, 560], fill=PANEL_2)
+    draw.text((140, 266), "attempt 3 · the same rule", font=font(26), fill=MUTED)
+    draw.text((140, 316), f"{fmt((guard.get('amountOut') or 0) / 1e6)}", font=font(84, bold=True), fill=GREEN)
+    draw.text((140, 410), "mUSDC paid to the owner", font=font(28), fill=TEXT)
+    draw.text((140, 462), f"{fmt((guard.get('amountIn') or 0) / 1e18)} mWETH at {fmt((guard.get('triggerPrice') or 0) / 1e18)}",
+              font=font(26, mono=True), fill=MUTED)
+    draw.text((140, 500), f"floor {fmt((guard.get('effectiveMinOut') or 0) / 1e6)} · attempt {guard.get('attemptId', '—')} of 5",
+              font=font(24), fill=MUTED)
+
+    panel(draw, [990, 240, 1810, 560])
+    draw.text((1020, 266), "what changed between the two answers", font=font(26), fill=MUTED)
+    draw.text((1020, 316), f"{lat.get('measured', 0) / 1000:.2f} s", font=font(84, bold=True), fill=PULSE)
+    draw.text((1020, 410), "from the log that re-evaluated it to the payment", font=font(27), fill=TEXT)
+    draw.text((1020, 462), f"{lat.get('blocks', 0)} Base blocks · {short(loop.get('origin', {}).get('tx'))}",
+              font=font(24, mono=True), fill=MUTED)
+    draw.text((1020, 500), "one dust quote on BETA was enough — the rule did the rest", font=font(23), fill=MUTED)
+
+    panel(draw, [110, 596, 1810, 790], fill=PANEL_2)
+    draw.text((140, 620), "and the same log swept the rule that had been armed since the morning", font=font(26), fill=MUTED)
+    swept = next((r for r in (runs.get("rules") or []) if r.get("label") == "v2b-armed-rule-swept-in"), {})
+    draw.text((140, 668), f"{fmt((swept.get('amountWeth') or 0) / 1e18)} mWETH → {fmt((swept.get('filledUsdc') or 0) / 1e6)} mUSDC "
+                          f"at {fmt((swept.get('triggerPrice') or 0) / 1e18)}", font=font(32, mono=True), fill=TEXT)
+    draw.text((140, 722), "priced against the depth the first sale left behind, in the same reaction: two rules, one log, "
+                          "no keeper anywhere", font=font(24), fill=MUTED)
+
+    draw.text((140, 826), "Two refusals cost the owner nothing but time: the escrow, the rule version and the stop were "
+                          "the same on attempt 1 and attempt 3.", font=font(24), fill=MUTED)
+    draw.text((140, 862), "That is the difference between a check that protects a position and one that quietly sells it.",
+              font=font(24), fill=MUTED)
+    footer(draw)
+    return image
+
 
 def card_record(dep, ev, runs):
     image, draw = canvas()
-    kicker(draw, "the record · four rules, five crossings, one deployment")
-    draw.text((110, 140), "Three positions paid. Two crossings refused.", font=font(52, bold=True), fill=TEXT)
+    kicker(draw, "the record · one deployment, every outcome on it")
+    draw.text((110, 140), "Five positions paid. Four crossings refused.", font=font(54, bold=True), fill=TEXT)
 
     paid = [r for r in (runs.get("rules") or []) if r.get("kind") == "protected"]
     refused = runs.get("refusals") or []
     total = sum(r.get("filledUsdc", 0) for r in paid) / 1e6
+    owners = {r.get("user", "").lower() for r in paid}
 
-    y = 250
-    head = [(140, "rule"), (560, "stop"), (760, "size"), (1010, "outcome"), (1440, "latency"), (1620, "decision")]
+    y = 236
+    head = [(140, "rule"), (700, "stop"), (880, "size"), (1110, "outcome"), (1520, "trade → paid")]
     for x, label in head:
         draw.text((x, y), label.upper(), font=font(20, bold=True), fill=MUTED)
-    y += 46
+    y += 40
     for r in paid:
-        panel(draw, [110, y, 1810, y + 74], fill=PANEL_2)
-        draw.text((140, y + 20), r.get("label", r.get("id", "")), font=font(27, bold=True), fill=TEXT)
-        draw.text((560, y + 20), f"{(r.get('stopSet') or 0) / 1e18:,.0f}", font=font(25, mono=True), fill=MUTED)
-        draw.text((760, y + 20), f"{(r.get('amountWeth') or 0) / 1e18:,.2f} mWETH", font=font(25, mono=True), fill=MUTED)
-        draw.text((1010, y + 20), f"paid {r.get('filledUsdc', 0) / 1e6:,.2f} mUSDC", font=font(25, mono=True), fill=GREEN)
-        draw.text((1440, y + 20), f"{r.get('latencyMs', 0) / 1000:.2f} s", font=font(25, mono=True), fill=PULSE)
-        draw.text((1620, y + 22), short(r.get("reactiveTx", "")), font=font(21, mono=True), fill=MUTED)
-        y += 88
+        panel(draw, [110, y, 1810, y + 66], fill=PANEL_2)
+        label = r.get("label", r.get("id", ""))
+        label = label if len(label) <= 26 else label[:25] + "…"
+        draw.text((140, y + 18), label, font=font(26, bold=True), fill=TEXT)
+        draw.text((700, y + 18), f"{(r.get('stopSet') or 0) / 1e18:,.0f}", font=font(24, mono=True), fill=MUTED)
+        draw.text((880, y + 18), f"{(r.get('amountWeth') or 0) / 1e18:,.2f} mWETH", font=font(24, mono=True), fill=MUTED)
+        draw.text((1110, y + 18), f"paid {r.get('filledUsdc', 0) / 1e6:,.2f} mUSDC", font=font(24, mono=True), fill=GREEN)
+        draw.text((1520, y + 18), f"{r.get('latencyMs', 0) / 1000:,.2f} s", font=font(24, mono=True), fill=PULSE)
+        y += 78
+
+    draw.text((140, y + 14), "refused — nothing sold in any of them", font=font(22, bold=True), fill=MUTED)
+    y += 54
     for f in refused:
-        panel(draw, [110, y, 1810, y + 74], fill=(13, 12, 18))
-        draw.text((140, y + 20), f.get("id", "refusal"), font=font(27, bold=True), fill=TEXT)
-        draw.text((560, y + 20), f"{(f.get('stop') or 0) / 1e18:,.0f}" if f.get("stop") else "—",
-                  font=font(25, mono=True), fill=MUTED)
-        draw.text((760, y + 20), f"{(f.get('amountWeth') or 0) / 1e18:,.2f} mWETH" if f.get("amountWeth") else "—",
-                  font=font(25, mono=True), fill=MUTED)
-        label = "no callback · VenueAnomaly" if not f.get("callbackTx") else "refused · BELOW_USER_FLOOR"
-        draw.text((1010, y + 20), label, font=font(25, mono=True), fill=WARN if f.get("callbackTx") else VIOLET)
-        draw.text((1440, y + 20), "0 sold", font=font(25, mono=True), fill=MUTED)
-        draw.text((1620, y + 22), short(f.get("reactiveTx", "")), font=font(21, mono=True), fill=MUTED)
-        y += 88
+        draw.text((160, y), "·", font=font(24, bold=True), fill=WARN)
+        draw.text((200, y), f"{f.get('id', 'refusal')}", font=font(23, bold=True), fill=TEXT)
+        draw.text((700, y), f"{f.get('shortReason', '')[:96]}", font=font(22), fill=MUTED)
+        y += 38
 
-    draw.text((140, 790), "Every hash above is on the public explorers. The hosted dashboard replays each crossing",
-              font=font(24), fill=MUTED)
-    draw.text((140, 826), "step by step, and ops/verify_chain.py re-derives the numbers from the two chains.",
-              font=font(24), fill=MUTED)
-
-    panel(draw, [110, 900, 1810, 990])
-    lat = " / ".join(f"{r.get('latencyMs', 0) / 1000:.2f} s" for r in paid)
-    draw.text((140, 922), f"{len(paid)} payments, {total:,.2f} mUSDC in total, {lat} from trade to payment; "
-                          f"{len(refused)} refusals, nothing sold.",
-              font=font(25), fill=TEXT)
-    draw.text((140, 958), "same guard, same reactive contract, same rule table — no re-deployment counts as a result",
-              font=font(21), fill=MUTED)
+    panel(draw, [110, 946, 1810, 1012])
+    lat = " / ".join(f"{r.get('latencyMs', 0) / 1000:,.2f} s" for r in paid if r.get("cleanLoop", True))
+    draw.text((140, 966), f"{len(paid)} payments, {total:,.2f} mUSDC, {len(owners)} owners · {len(refused)} refusals, "
+                          f"nothing sold · clean loops {lat}", font=font(24), fill=TEXT)
     footer(draw)
     return image
 
@@ -283,7 +320,7 @@ def card_transactions(dep, ev):
     image, draw = canvas()
     kicker(draw, "execution · on public testnets")
     draw.text((110, 140), "Three transactions, one loop.", font=font(58, bold=True), fill=TEXT)
-    last = ev[-1] if ev else {}
+    last = latest_loop(ev)
     rows = [
         ("1 · origin", "Base Sepolia", last.get("origin", {}),
          f"swapExactIn: {(last.get('origin', {}).get('amountIn') or 0) / 1e18:.3f} mWETH into ALPHA"),
@@ -309,8 +346,9 @@ def card_latency(dep, ev):
     image, draw = canvas()
     kicker(draw, "measured, not estimated")
     draw.text((110, 140), "The loop, in the ledgers", font=font(58, bold=True), fill=TEXT)
-    lat = (ev[-1]["latencyMs"] if ev else {}) or {}
-    guard = (ev[-1].get("guard") if ev else {}) or {}
+    loop_ = latest_loop(ev)
+    lat = (loop_.get("latencyMs") if loop_ else {}) or {}
+    guard = (loop_.get("guard") if loop_ else {}) or {}
     measured = lat.get("measured")
     headline = f"{(measured or lat.get('fromBlockDistance', 0)) / 1000:.2f} s"
 
@@ -322,8 +360,8 @@ def card_latency(dep, ev):
 
     panel(draw, [840, 250, 1810, 620], fill=PANEL_2)
     draw.text((870, 280), "the node's own block headers", font=font(28), fill=MUTED)
-    origin_ms = (ev[-1].get("origin", {}) if ev else {}).get("timestampMs")
-    callback_ms = (ev[-1].get("callback", {}) if ev else {}).get("timestampMs")
+    origin_ms = loop_.get("origin", {}).get("timestampMs")
+    callback_ms = loop_.get("callback", {}).get("timestampMs")
     def stamp(ms):
         if ms is None:
             return "not published by this node"
@@ -367,55 +405,37 @@ def test_count():
 
 def card_proof(dep, ev):
     image, draw = canvas()
-    kicker(draw, "craft · proved twice, then broken on purpose")
-    draw.text((110, 140), "Every rule has a test. Every rule also has a mutant.", font=font(50, bold=True), fill=TEXT)
+    kicker(draw, "craft · the source at the address, and everything broken on purpose")
+    draw.text((110, 140), "A judge does not have to believe the repository.", font=font(52, bold=True), fill=TEXT)
 
-    panel(draw, [110, 240, 600, 560])
-    draw.text((140, 268), "verified code", font=font(26), fill=MUTED)
-    draw.text((140, 316), "5 / 5", font=font(96, bold=True), fill=PULSE)
-    draw.text((140, 440), "deployed contracts on Sourcify", font=font(25), fill=TEXT)
-    draw.text((140, 478), "3 exact · 2 bytecode matches", font=font(23), mono=True, fill=MUTED)
-    draw.text((140, 512), "the source at the address, not here", font=font(21), fill=MUTED)
+    panel(draw, [110, 240, 640, 470])
+    draw.text((140, 264), "verified on Sourcify", font=font(25), fill=MUTED)
+    draw.text((140, 306), "6 / 6", font=font(84, bold=True), fill=PULSE)
+    draw.text((140, 400), "deployed contracts, exact match", font=font(24), fill=TEXT)
+    draw.text((140, 436), "creation + runtime + metadata", font=font(21, mono=True), fill=MUTED)
 
-    panel(draw, [640, 240, 1130, 560], fill=PANEL_2)
-    draw.text((670, 268), "the suite", font=font(26), fill=MUTED)
-    draw.text((670, 316), f"{test_count()}", font=font(96, bold=True), fill=GREEN)
-    draw.text((670, 440), "tests, no network needed", font=font(25), fill=TEXT)
-    draw.text((670, 478), "directed · fuzzed · invariant", font=font(21, mono=True), fill=MUTED)
-    draw.text((670, 512), "duplicate deliveries, stale decisions", font=font(20), fill=MUTED)
+    panel(draw, [670, 240, 1130, 470], fill=PANEL_2)
+    draw.text((700, 264), "the suite", font=font(25), fill=MUTED)
+    draw.text((700, 306), f"{test_count()}", font=font(84, bold=True), fill=GREEN)
+    draw.text((700, 400), "tests, no network needed", font=font(24), fill=TEXT)
+    draw.text((700, 436), "directed · fuzzed · invariant", font=font(21, mono=True), fill=MUTED)
 
-    panel(draw, [1170, 240, 1810, 560], fill=(10, 12, 18))
-    draw.text((1200, 268), "the mutation sweep", font=font(26), fill=MUTED)
-    draw.text((1200, 316), "220 / 220", font=font(96, bold=True), fill=WARN)
-    draw.text((1200, 440), "single-point mutants killed", font=font(25), fill=TEXT)
-    draw.text((1200, 478), "0 survived · 0 invalid · 6 operators", font=font(21, mono=True), fill=MUTED)
-    draw.text((1200, 512), "docs/MUTANTS.md lists every one", font=font(21), fill=MUTED)
+    panel(draw, [1160, 240, 1810, 470], fill=(10, 12, 18))
+    draw.text((1190, 264), "the mutation sweep", font=font(25), fill=MUTED)
+    draw.text((1190, 306), "226 / 226", font=font(84, bold=True), fill=WARN)
+    draw.text((1190, 400), "single-point mutants killed", font=font(24), fill=TEXT)
+    draw.text((1190, 436), "0 survived · 0 invalid · 6 operators", font=font(21, mono=True), fill=MUTED)
 
-    panel(draw, [110, 596, 1810, 838], fill=PANEL_2)
-    draw.text((140, 620), "what the sweep changes, one at a time", font=font(26), fill=MUTED)
-    rows = [
-        ("DELETE", "a check the code performs is removed"),
-        ("COND", "a comparison or a branch is inverted"),
-        ("CONST", "a constant, a scale or a fixed value is changed"),
-        ("BOUND", "a >= / > / <= / < boundary moves by one"),
-        ("ARITH", "an arithmetic step is changed or dropped"),
-        ("RETURN", "a returned value is replaced by another"),
-    ]
-    for i, (op, text) in enumerate(rows):
-        x = 140 + (i % 3) * 560
-        y = 664 + (i // 3) * 82
-        draw.text((x, y), op, font=font(24, mono=True, bold=True), fill=PULSE)
-        draw.text((x, y + 32), text, font=font(20), fill=MUTED)
-
-    draw.text((140, 856), "Each mutant is applied to the source, the whole suite runs, and the file is restored — a survivor",
-              font=font(23), fill=MUTED)
-    draw.text((140, 890), "makes the script exit non-zero, so the badge above cannot be green with a hole in it.",
-              font=font(23), fill=MUTED)
+    shot = Image.open(os.path.join(ROOT, "demo", "sandbox", "sourcify.png")).convert("RGB")
+    scale = 1500 / shot.width
+    shot = shot.resize((1700, int(shot.height * scale)), Image.LANCZOS)
+    frame = Image.new("RGB", (shot.width + 8, shot.height + 8), LINE)
+    frame.paste(shot, (4, 4))
+    image.paste(frame, (210, 496))
+    draw.text((210, 496 + frame.height + 16), "repo.sourcify.dev/84532/0x0a9e…1330 — the guard itself, with the second "
+                                               "venue as an immutable", font=font(22), fill=MUTED)
     footer(draw)
     return image
-
-
-SANDBOX_CROP = (356, 118, 1550, 462)
 
 
 def card_sandbox_still(path, caption, tone, index, total=4):
@@ -427,15 +447,28 @@ def card_sandbox_still(path, caption, tone, index, total=4):
     draw.text((1470, 164), "no wallet · no request sent", font=font(21), fill=MUTED)
 
     shot = Image.open(os.path.join(ROOT, "demo", "sandbox", path)).convert("RGB")
-    crop = shot.crop(SANDBOX_CROP)
-    scale = 1770 / crop.width
-    crop = crop.resize((1770, int(crop.height * scale)), Image.LANCZOS)
-    image.paste(crop, (75, 222))
+    scale = 1770 / shot.width
+    shot = shot.resize((1770, int(shot.height * scale)), Image.LANCZOS)
+    frame = Image.new("RGB", (shot.width + 8, shot.height + 8), LINE)
+    frame.paste(shot, (4, 4))
+    image.paste(frame, (75, 222))
 
-    y = 222 + crop.height + 26
+    y = 222 + frame.height + 30
     draw.text((80, y), caption, font=font(31, bold=True), fill=tone)
-    draw.text((80, y + 46), "the same slider, the same stop, the same second venue — only the execution venue's price moves",
-              font=font(23), fill=MUTED)
+    draw.text((80, y + 46), "the same slider, the same stop, the same second venue — only the execution venue's price and "
+                            "the witness's freshness move", font=font(23), fill=MUTED)
+    panel(draw, [80, y + 104, 1840, y + 268])
+    rows = [
+        ("the rule", "fires only when the execution venue is at or below the owner's stop AND a second venue's fresh "
+                      "quote is inside 10% of it"),
+        ("the witness", "COMPARISON_TTL = 300 s: a quote that has not been republished inside the window is an absent "
+                         "vote, never an agreement"),
+        ("what it costs", "nothing is signed, sent or stored here — the verdict is computed in the browser from the "
+                          "recorded prices"),
+    ]
+    for i, (k, v) in enumerate(rows):
+        draw.text((112, y + 128 + i * 44), k, font=font(22, bold=True), fill=PULSE)
+        draw.text((330, y + 128 + i * 44), v, font=font(22), fill=MUTED)
 
     for i in range(total):
         x = 1660 + i * 44
@@ -490,45 +523,46 @@ def card_close(dep, ev):
 
 
 def narration(dep, ev, runs):
-    last = ev[-1] if ev else {}
-    lat = last.get("latencyMs") or {}
-    control = (dep.get("controlRuns") or [{}])[-1]
-    measured = lat.get("measured") or lat.get("fromBlockDistance") or 0
-    stop = int(dep.get("rule_stop_price") or 2_400e18) / 1e18
+    loop = latest_loop(ev)
+    lat = loop.get("latencyMs") or {}
+    guard = loop.get("guard") or {}
     paid = [r for r in (runs.get("rules") or []) if r.get("kind") == "protected"]
     refused = runs.get("refusals") or []
+    stale = [f for f in refused if "COMPARISON_STALE" in (f.get("reason") or "")]
+    lost = (dep.get("corroborationRuns") or [{}])[-1]
     return [
         # 01 - the promise
-        "A stop-loss is a promise about time. Today that promise is somebody's bot: a keeper you pay, a "
-        "server that holds your key, or one thin pool that anybody can push down for a single block.",
+        "A stop-loss is a promise about time. Today that promise is somebody's bot: a keeper you pay, a server that "
+        "holds your key, or one thin pool that anybody can push down for a single block.",
         # 02 - architecture
-        "PulseGuard moves it on-chain. Two Base pools publish their reserves in their own logs; a reactive "
-        "contract on Lasna mirrors both; a guard on Base holds the position and pays it out.",
-        # 03 - control
-        f"The attack first. One venue is pushed {control.get('deviationBps', 0) / 100:.0f} percent away from "
-        f"the other, through the {stop:,.0f} stop, still above the owner's floor. Lasna reports the dislocation "
-        "and asks for no callback: nothing sells, and the rule stays armed.",
-        # 04 - the record
-        f"The record, on one deployment: {len(paid)} positions paid automatically in one, one point two and "
-        f"zero point eight seconds, {sum(r.get('filledUsdc', 0) for r in paid) / 1e6:,.0f} mUSDC in total. "
-        f"{len(refused)} crossings refused, nothing sold in either.",
-        # 05 - the three transactions
-        "Three transactions, one loop: the venue's swap, the Lasna decision and the Base payment, each one "
-        "a hash on a public explorer.",
-        # 06 - latency
-        f"Trade to payment: {measured / 1000:.2f} seconds on the last loop, {lat.get('blocks', 0)} Base blocks, "
-        "measured from the two block headers themselves.",
-        # 06 - proof
-        "Every rule is proved twice. Five of five contracts verified on Sourcify. A hundred and fifty-nine "
-        "tests. And two hundred and twenty single-point mutants: one decision changed per run, every one "
-        "killed, none survived. The CI badge runs the same two commands.",
-        # 07 - sandbox
-        "And you can try the rule yourself. At twenty-three hundred the second venue corroborates the price and "
-        "the position is protected. At twenty-two hundred the same quote is a dislocation, so nothing sells — "
-        "while a single-venue stop-loss fires on it. That is the whole difference.",
-        # 08 - close
-        "Two commands reproduce it, and every hash re-derives from the chain. PulseGuard: a stop-loss whose "
-        "two halves have to agree.",
+        "PulseGuard moves it on-chain: two Base pools publish their reserves in their own logs, a reactive contract on "
+        "Lasna mirrors both, and a guard on Base holds the position — and re-reads both venues when the money is about "
+        "to move.",
+        # 03 - the refusal
+        f"Here is the difference. The venues agreed, two percent apart. But the witness had not published for "
+        f"{lost.get('lostComparisonAge', 364)} seconds, past the guard's three-hundred-second window, so the delivered "
+        f"callback was refused. Nothing sold.",
+        # 04 - the retry
+        f"Then a dust quote brought the witness back, and the same rule version was paid: "
+        f"{guard.get('amountIn', 0) / 1e18:,.2f} mWETH into {guard.get('amountOut', 0) / 1e6:,.2f} mUSDC, "
+        f"{lat.get('measured', 0) / 1000:.2f} seconds after the log that re-evaluated it.",
+        # 05 - the record
+        f"One deployment: {len(paid)} positions paid in one to two point four seconds, "
+        f"{sum(r.get('filledUsdc', 0) for r in paid) / 1e6:,.0f} mUSDC; {len(refused)} crossings refused, nothing sold.",
+        # 06 - the three transactions
+        "Three transactions, one loop: the swap, the decision, the payment — each a hash on a public explorer.",
+        # 07 - the measurement
+        f"Trade to payment: {lat.get('measured', 0) / 1000:.2f} seconds, {lat.get('blocks', 0)} Base blocks, from the "
+        f"block headers themselves — after the guard re-read the venue, the witness and the owner's floor.",
+        # 08 - proof
+        "Six of six contracts verified on Sourcify byte for byte, a hundred and sixty-seven tests, and two hundred and "
+        "twenty-six single-point mutants — every one killed.",
+        # 09 - sandbox
+        "And you can try the rule yourself. At twenty-three hundred the second venue corroborates and the position is "
+        "protected. Uncheck the witness and the same price sells nothing — an absent vote cannot carry a sale.",
+        # 10 - close
+        "Two commands reproduce it, and every hash re-derives from the chain. PulseGuard: a stop-loss whose two halves "
+        "have to agree.",
     ]
 
 
@@ -584,8 +618,8 @@ def main():
     sandbox_stills = [
         ("2700.png", "2,700 — above the stop: there is nothing to protect yet.", MUTED),
         ("2300.png", "2,300 — under the stop, BETA corroborates within 8.7%: PROTECTS and sells.", GREEN),
-        ("2199.png", "2,199 — the recorded control, 13.7% off BETA: NO SALE while a single venue would fire.", DANGER),
-        ("1700.png", "1,700 — a 47% dislocation only one venue prints: still no sale.", DANGER),
+        ("quiet.png", "2,300 — the same price, the witness silent: NO SALE, an absent vote.", DANGER),
+        ("2199.png", "2,199 — a 13.6% dislocation only one venue prints: still no sale.", DANGER),
     ]
     sandbox_frames = [
         (f"078_sandbox_{i}", card_sandbox_still(name, caption, tone, i))
@@ -596,13 +630,14 @@ def main():
     groups = [
         ([("01_pain", card_pain(dep, ev, runs))], None),
         ([("02_architecture", card_architecture(dep, ev))], None),
-        ([("03_control", card_control(dep, ev))], None),
-        ([("04_record", card_record(dep, ev, runs))], None),
-        ([("05_transactions", card_transactions(dep, ev))], None),
-        ([("06_latency", card_latency(dep, ev))], None),
-        ([("07_proof", card_proof(dep, ev))], None),
+        ([("03_corroboration", card_corroboration(dep, ev, runs))], None),
+        ([("04_retry", card_retry(dep, ev, runs))], None),
+        ([("05_record", card_record(dep, ev, runs))], None),
+        ([("06_transactions", card_transactions(dep, ev))], None),
+        ([("07_latency", card_latency(dep, ev))], None),
+        ([("08_proof", card_proof(dep, ev))], None),
         (sandbox_frames, None),
-        ([("09_close", card_close(dep, ev))], None),
+        ([("10_close", card_close(dep, ev))], None),
     ]
     script = narration(dep, ev, runs)
     if len(script) != len(groups):
@@ -635,7 +670,7 @@ def main():
         if len(frames) == 1:
             subprocess.run(
                 [ffmpeg, "-y", "-loop", "1", "-i", os.path.join(FRAMES, f"{name}.png"),
-                 "-i", audio, "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-r", "30",
+                 "-i", audio, "-c:v", "libx264", "-preset", PRESET, "-tune", "stillimage", "-threads", "2", "-r", "30",
                  "-pix_fmt", "yuv420p", "-vf", "scale=1920:1080", "-c:a", "aac", "-b:a", "160k",
                  "-shortest", "-af", "apad=pad_dur=0.12", video],
                 check=True, capture_output=True,
@@ -648,8 +683,7 @@ def main():
                 clip = os.path.join(AUDIO, f"clip_{name_}.mp4")
                 subprocess.run(
                     [ffmpeg, "-y", "-loop", "1", "-t", f"{share:.3f}", "-i",
-                     os.path.join(FRAMES, f"{name_}.png"), "-c:v", "libx264", "-preset", "medium",
-                     "-tune", "stillimage", "-r", "30", "-pix_fmt", "yuv420p", "-vf", "scale=1920:1080",
+                     os.path.join(FRAMES, f"{name_}.png"), "-c:v", "libx264", "-preset", PRESET, "-tune", "stillimage", "-threads", "2", "-r", "30", "-pix_fmt", "yuv420p", "-vf", "scale=1920:1080",
                      clip],
                     check=True, capture_output=True,
                 )

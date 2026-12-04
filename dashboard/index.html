@@ -266,7 +266,7 @@
       <div class="label">Protection requests issued</div>
       <div class="value"><span id="fires">—</span></div>
       <div class="note" id="lastFire">last —</div>
-      <div class="note">live <span class="mono">fires()</span>; the record's requests = 3 paid + 1 refused at delivery + 1 that died in the relayer's gas budget</div>
+      <div class="note">live <span class="mono">fires()</span>; the record's requests = 4 paid + 3 refused at delivery + 1 that died in the relayer's gas budget</div>
     </div>
     <div class="card tight">
       <div class="label">Last floor computed on Lasna</div>
@@ -283,7 +283,7 @@
 
   <!-- ===================== armed now ===================== -->
   <h2 id="armed"><span class="n">00</span>Armed right now: a rule meant to outlive the demo</h2>
-  <p class="lede">A rule is not a script that ran once. The operator that was paid above re-armed with a stop far below the market, and this card reads the guard on Base Sepolia every ten seconds: “still armed” is a fact at the moment you read it, not a line in a README.</p>
+  <p class="lede">A rule is not a script that ran once. The account armed here has no relation to the deployer, and this card reads the guard on Base Sepolia every ten seconds: “still armed” is a fact at the moment you read it, not a line in a README. (The two rules armed before this round both fired in the same reload — one sale, then the second priced against the depth the first left behind — so this is the sixth account, armed far below the market.)</p>
   <div class="grid g3">
     <div class="card">
       <div class="label">Owner · stop · size</div>
@@ -361,6 +361,35 @@
         <a class="mono" href="https://base-sepolia.blockscout.com/tx/0x9fa9240db0e1a7eb19799761e5af9661b57ca722ea36946ec050f2c08063fad4" target="_blank" rel="noopener">0x9fa9240d…fad4</a>
         · block 67,082,400
       </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <div class="label">The same thing on a wallet with no history: refused twice, then paid</div>
+    <div class="note" style="margin-top:8px;line-height:1.7">
+      A fifth owner — an account generated for this round, funded only on Base Sepolia — armed at 2,460 with
+      1.60 mWETH. The execution venue crossed the stop while BETA had been quiet for 364 s, and the destination
+      refused the delivered callback <strong>one second</strong> after the crossing
+      <span class="mono">CORROBORATION_LOST(COMPARISON_STALE)</span>. The next numbered attempt (2 of 5) was
+      refused the same way, at 2,435.76 against 2,490.67. Then BETA republished a dust quote: the mirror re-evaluated
+      on the network's own relayed <span class="mono">react()</span>, and attempt 3 sold
+      <strong>1.60 mWETH → 3,810.56 mUSDC</strong> at 2,438.76, <strong>1.00 s</strong> after the log that
+      re-evaluated it. Escrow untouched through both refusals; the rule survived them, which is the point.
+    </div>
+    <div class="note" style="margin-top:10px">
+      refusal 1
+      <a class="mono" href="https://base-sepolia.blockscout.com/tx/0x5a8e12707f02b1b75f17cd220e0fb99f32b5e7cdecc35a270355e8bb4bf51e44" target="_blank" rel="noopener">0x5a8e1270…1e44</a>
+      · block 67,183,959 &nbsp;·&nbsp; refusal 2
+      <a class="mono" href="https://base-sepolia.blockscout.com/tx/0xc7200903e99a363fd6dea327769ee015f7e513518485b55b4e289a72ecd46721" target="_blank" rel="noopener">0xc7200903…6721</a>
+      · block 67,189,812 &nbsp;·&nbsp; payment
+      <a class="mono" href="https://base-sepolia.blockscout.com/tx/0x166930e00f275a3ee0ecd01e4ca70012232c287077efcaa5c58c8490eb32089d" target="_blank" rel="noopener">0x166930e0…089d</a>
+      · block 67,190,979
+    </div>
+    <div class="note" style="margin-top:8px">
+      Attempt 2 was asked for by the contract's own <span class="mono">poke()</span> retry path — the documented
+      recovery for a lost or failed callback — after the network's Base→Lasna log delivery stalled for about
+      25 minutes. Attempt 3 was issued by the network's relayer on its own, from the BETA quote. The decision,
+      the attempt numbering and the guard's delivery-time re-check are the contract's in both.
     </div>
   </div>
 
@@ -532,11 +561,11 @@
       <div class="note">Gas from each transaction's own receipt; <span class="mono">docs/COST.md</span> and <span class="mono">ops/cost.py</span>.</div>
     </div>
     <div class="card">
-      <div class="label">Why a fourth account matters</div>
+      <div class="label">Why five accounts matter</div>
       <div class="note" style="margin-top:10px;font-size:13px">
-        The three payments above come from three separate owners, and one of them is a wallet created for this run
+        The payments above come from five separate owners, and two of them are wallets created for this deployment
         with no relation to the deployer: funding, arming and the sale are all permissionless calls on the same guard.
-        The rule armed now (00) belongs to a fourth account, armed and never fired. Nothing in the design gives the
+        The rule armed now (00) belongs to a sixth account, armed and never fired. Nothing in the design gives the
         deployer a privileged path to a user's position.
       </div>
     </div>
@@ -571,7 +600,7 @@
       </div>
       <div class="note" style="font-size:13px">
         Demo cut (recorded on the previous deployment; the flow and the UI are the same):
-        <a href="../pulseguard-demo-v7.mp4">pulseguard-demo-v7.mp4</a> · source and tests:
+        <a href="../pulseguard-demo-v8.mp4">pulseguard-demo-v8.mp4</a> · source and tests:
         <a href="https://github.com/hhddyhiid/pulseguard">github.com/hhddyhiid/pulseguard</a>
       </div>
     </div>
@@ -672,6 +701,10 @@ function refused() { return RUNS.refusals || []; }
 
 function renderRecord() {
   const paid = paidRules(), refusedList = refused();
+  // Pair a paid row with its evidence by owner, not by position: the record grows, and an index can drift.
+  const evidenceFor = (rule) => EVIDENCE.find(e => e && e.guard && e.guard.user &&
+    e.guard.user.toLowerCase() === (rule.user || "").toLowerCase() &&
+    String(e.guard.attemptId) === String(rule.attempt ?? e.guard.attemptId)) || null;
   const total = paid.reduce((s, r) => s + Number(r.filledUsdc), 0);
   const accounts = new Set([...paid.map(r => r.user.toLowerCase()), ...refusedList.map(r => (r.user || "").toLowerCase())]);
   document.getElementById("statPaid").textContent = paid.length;
@@ -699,7 +732,7 @@ function renderRecord() {
   const link = (hash, explorer) => hash ? `<a href="${esc(explorer)}" target="_blank" rel="noopener">${short(hash)}</a>` : "—";
 
   paid.forEach((r, i) => {
-    const ev = EVIDENCE[i] || null;
+    const ev = evidenceFor(r);
     rows.push(`<tr class="row" data-open="d-paid-${i}">
       <td class="pulse">▸</td>
       <td>${esc(r.label || r.id)}</td>
@@ -1064,8 +1097,8 @@ function decodeHex(hex) {
 
 async function renderArmed(aPrice) {
   // The rule this deployment left armed: armed by an account that is not the deployer, never fired.
-  const owner = "0x31779042e44A70EAdd7ca2E400af1D859EA4D4Ed";
-  const armTx = (window.ARMED_RULE && window.ARMED_RULE.armTx) || "0x020aefecd09b5be566d2ecabc9849b80e9feca2073082b0ab1e9fb8cd049977e";
+  const owner = "0xc4B96aA6c7413ab1aDFB9A729af4337EBb6341bf";
+  const armTx = (window.ARMED_RULE && window.ARMED_RULE.armTx) || "0x10685b2d73a57ee92cd1af8217d842e00fe377340891f2358d523181cba5a814";
   try {
     const raw = await call("base", D.guard, SELECTORS.ruleOf + pad(owner.slice(2)));
     const w = words(raw);

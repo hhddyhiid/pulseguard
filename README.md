@@ -63,9 +63,9 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 
 | Criterion | What is on this deployment, and where to check it |
 | --- | --- |
-| **Execution** | **3 automatic payments** (4,522.99 + 3,585.77 + 2,354.15 = **10,462.92 mUSDC**) from **3 separate owners**, and **2 refusals on chain** — one of them the guard's own `CORROBORATION_LOST` at delivery — each with its origin trade, its Lasna decision and its Base outcome linked in §4. One payment was armed by a wallet created for this run with no relation to the deployer. The hosted dashboard replays each one step by step. |
+| **Execution** | **5 automatic payments** (2,354.15 + 4,522.99 + 3,585.77 + 3,810.56 + 5,667.91 = **19,941.38 mUSDC**) from **5 separate owners**, and **4 refusals on chain** — three of them the guard's own `CORROBORATION_LOST` at delivery — each with its origin trade, its Lasna decision and its Base outcome linked in §4. Two payments were armed by wallets created for this deployment with no relation to the deployer, including one that was refused twice and then paid on attempt 3. The hosted dashboard replays each one step by step. |
 | **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
-| **Usefulness** | A position leaves **1.00–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a second venue that has gone quiet or disagrees **stops the sale at the destination**, not just on the reactive side. The same rule, replayed over **7 days of real Base mainnet WETH/USDC swaps** (173,693 swaps from two independent pools, [`docs/REPLAY.md`](docs/REPLAY.md)), prices its own size against the pool's real depth (0.02% impact for a 2 WETH sale, 0.27% for 25 WETH) and bounds what a sandwich can take. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
+| **Usefulness** | A position leaves **1.00–2.40 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a second venue that has gone quiet or disagrees **stops the sale at the destination**, not just on the reactive side — three deliveries on this deployment were refused for exactly that, and the rule survived every one of them. The same rule, replayed over **7 days of real Base mainnet WETH/USDC swaps** (173,693 swaps from two independent pools, [`docs/REPLAY.md`](docs/REPLAY.md)), prices its own size against the pool's real depth (0.02% impact for a 2 WETH sale, 0.27% for 25 WETH) and bounds what a sandwich can take. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
 | **Craft** | **167 tests** (`forge test`: directed, fuzzed and invariant), **226 of 226 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), `ops/replay_market.py` (real mainnet prices through the same constants), `ops/cost.py` (gas from each receipt), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
 
 ```
@@ -79,15 +79,15 @@ BETA pool: second venue     ─log─▶  requires another venue to agree,      
 ```
 
 <!-- run:status:begin -->
-## Status — the recorded runs on this deployment (4 rules, 5 crossings)
+## Status — the recorded runs on this deployment (6 rules, 9 crossings)
 
 | | |
 | --- | --- |
 | Deployment | `0x07c6db8ea22714b2d5ee7fcb0eed19cc1b240cd6` (Reactive Lasna) ⇄ `0x0a9e3Ce20C4c839e52217869fAB95D8E19Cc1330` (Base Sepolia); every address is in §3 |
-| Rules armed on it | **4 rules across 4 accounts** — stops 2,400 / 2,400 / 2,400 mUSDC/WETH, tolerances 150 / 150 / 150 bps, plus 1 rule(s) still armed right now (stop 2,380) by an account that was never paid out. The guard keeps one live rule per account, so this is 4 separate accounts, not one rule armed 3 times; the mirror and the guard are the same pair throughout and nothing was re-deployed |
-| Automatic payments | **3** — 2,354.15 mUSDC · 4,522.99 mUSDC · 3,585.77 mUSDC, **10,462.92 mUSDC in total**, each paid to its own owner |
-| End-to-end latency | **1.20 s / 1.00 s** from the origin trade to the payment (Base block-header `timestampMs`, origin block → callback block) |
-| Refusals | **2** — corroboration-lost · delivery-out-of-gas; nothing was sold in any of them, and every one is on chain |
+| Rules armed on it | **6 rules across 6 accounts** — stops 2,400 / 2,400 / 2,450 / 2,460 / 2,380 mUSDC/WETH and the one still armed right now (stop 1,950), tolerances 150 / 150 / 200 / 120 / 250 / 200 bps. The guard keeps one live rule per account, so this is six separate accounts; the mirror and the guard are the same pair throughout and nothing was re-deployed between outcomes |
+| Automatic payments | **5** — 2,354.15 · 4,522.99 · 3,585.77 · 3,810.56 · 5,667.91 mUSDC, **19,941.38 mUSDC in total**, each paid to its own owner |
+| End-to-end latency | **1.20 s / 1.00 s / 2.40 s** from the triggering log to the payment (Base block-header `timestampMs`); the new owner's attempt 3 paid 1.00 s after the quote that re-evaluated it, after two refusals |
+| Refusals | **4** — corroboration-lost · delivery-out-of-gas · corroboration-lost-new-owner-1 · corroboration-lost-new-owner-2; nothing was sold in any of them, every one is on chain, and the rule survived each |
 | Tests | **167 passing** / 0 failing (`forge test`), including the adversarial ones |
 <!-- run:status:end -->
 

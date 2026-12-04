@@ -117,7 +117,17 @@ def judge_guide(dep, ev):
                     f"at {(r.get('triggerPrice') or 0) / 1e18:,.2f}, {r.get('latencyMs', 0) / 1000:.2f} s | "
                     f"[decide]({r.get('reactiveExplorer', '')}) · [pay]({r.get('callbackExplorer', '')}) |")
             for f in refused_runs:
-                verdict = "no callback · `VenueAnomaly` on Lasna" if not f.get("callbackTx") else "refused · `BELOW_USER_FLOOR`"
+                # The reason comes from the record itself: a refusal is not always the floor (a witness that went
+                # quiet is CORROBORATION_LOST, a callback that ran out of gas is a delivery failure).
+                reason = f.get("shortReason") or f.get("reason") or "refused"
+                if not f.get("callbackTx"):
+                    verdict = "no callback · `VenueAnomaly` on Lasna"
+                elif "COMPARISON_STALE" in (f.get("reason") or ""):
+                    verdict = "refused · `CORROBORATION_LOST(COMPARISON_STALE)`"
+                elif "out of gas" in (f.get("reason") or ""):
+                    verdict = "delivery failed · out of gas, guard emitted nothing"
+                else:
+                    verdict = "refused · " + reason.split(":")[0]
                 stop_txt = f"{(f.get('stop') or 0) / 1e18:,.0f}" if f.get("stop") else "—"
                 size_txt = f"{((f.get('amountWeth') or 0) / 1e18):,.2f} mWETH" if f.get("amountWeth") else "—"
                 rows.append(
@@ -285,9 +295,14 @@ def submission(dep, ev):
     runs = json.load(open(runs_path)) if os.path.exists(runs_path) else None
     if runs:
         paid = [r for r in runs["rules"] if r.get("kind") == "protected"]
-        again = (" / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in paid) +
-                 " across " + str(len(paid)) + " separate rules on the same deployment, measured from the two Base "
-                 "block headers' own timestampMs fields of each loop")
+        clean = [r for r in paid if r.get("cleanLoop", True)]
+        stale = [f for f in (runs.get("refusals") or []) if "COMPARISON_STALE" in (f.get("reason") or "")]
+        again = (" / ".join(f"{r['latencyMs'] / 1000:.2f} s" for r in (clean or paid)) +
+                 " across " + str(len(paid)) + " payments from " + str(len({r.get('user', '').lower() for r in paid})) +
+                 " separate owners on the same deployment, measured from the two Base block headers' own "
+                 "timestampMs fields of each loop. " + str(len(runs.get("refusals") or [])) + " crossings were refused "
+                 "with nothing sold - " + str(len(stale)) + " of them because the corroborating venue had gone quiet "
+                 "past the guard's 300 s window - and the rule survived every refusal")
         loop_block = "\n\n".join(
             f"Rule {r.get('label', r['id'])} - stop {r['stopSet'] / 1e18:,.0f}, {r['amountWeth'] / 1e18:.2f} mWETH, "
             f"{r['slippageBps']} bps - paid {r['filledUsdc'] / 1e6:,.2f} mUSDC at {r['triggerPrice'] / 1e18:,.2f} "
@@ -328,8 +343,7 @@ PulseGuard - a cross-chain stop-loss that will not act on one venue's price
 **Brief description (the one-line card)**
 Two Base Sepolia venues feed a Reactive Lasna contract that mirrors their reserves, requires the venues to
 agree before a stop can fire, computes the exact minOut floor and calls a guard that re-verifies the venue and
-the user's own floors on Base Sepolia before it sells. Recorded loop: {again}. Control: one venue pushed
-{(control.get('deviationBps') or 0) / 100:.1f}% away from the other (of its own price), through the stop and still above the owner's floor - no callback, no sale.
+the user's own floors on Base Sepolia before it sells. Recorded loop: {again}.
 
 **Tags (as set on the Build page)**
 Crypto / Web3 · DeFi · Base · Reactive
@@ -338,7 +352,7 @@ Crypto / Web3 · DeFi · Base · Reactive
 https://github.com/hhddyhiid/pulseguard
 
 **Video (direct .mp4, served as video/mp4)**
-https://check.amerb.com/pulseguard/pulseguard-demo-v6.mp4
+https://check.amerb.com/pulseguard/pulseguard-demo-v8.mp4
 
 ## Organizer questions
 

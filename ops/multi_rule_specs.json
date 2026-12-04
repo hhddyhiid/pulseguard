@@ -46,5 +46,37 @@
     "stop": 2400,
     "stopWei": 2400000000000000000000,
     "targetPrice": 2390
+  },
+  "v2d": {
+    "amountWei": 1600000000000000000,
+    "amountWeth": 1.6,
+    "armTx": "0xf25703301d756b7e0d0b53d3a91673d9efd048b2dd61a996cb45b5dd4eba8105",
+    "armedAt": 1796358172,
+    "attempts": 3,
+    "floorPct": 90,
+    "fundedAt": 1796358500,
+    "fundedTx": "0x0c12df51821671911ab9dfca72dcedc5efd1fb771292fb433581fdf50299c574",
+    "minOutAbsolute": 3519055682,
+    "note": "fifth owner: a brand-new account, one clean refusal -> retry -> fill on a single rule version (the closing v2 run)",
+    "paidTx": "0x166930e00f275a3ee0ecd01e4ca70012232c287077efcaa5c58c8490eb32089d",
+    "slippageBps": 120,
+    "status": "paid",
+    "stop": 2460,
+    "stopWei": 2460000000000000000000,
+    "user": "0x4cE9A89eF76ef0f4E18E58A37a9ca7375712C7c4"
+  },
+  "v2e": {
+    "amountWei": 1200000000000000000,
+    "amountWeth": 1.2,
+    "armTx": "0x10685b2d73a57ee92cd1af8217d842e00fe377340891f2358d523181cba5a814",
+    "armedAt": 1796360466,
+    "floorPct": 80,
+    "minOutAbsolute": 2083334935,
+    "note": "the sixth account: armed far below the market after the two-rule reload round, so the \"still armed\" card stays a fact at the moment a judge reads it",
+    "slippageBps": 200,
+    "status": "armed",
+    "stop": 1950,
+    "stopWei": 1950000000000000000000,
+    "user": "0xc4B96aA6c7413ab1aDFB9A729af4337EBb6341bf"
   }
 }

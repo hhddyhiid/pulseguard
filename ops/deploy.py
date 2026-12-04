@@ -528,17 +528,25 @@ def wait_mirror(state, timeout=240):
                 if len(w) >= 2 and ("%x" % w[1])[-40:] == exec_pool.lstrip("0"):
                     exec_mirrored = True
         rules = dec(cast_call("lasna", state["reactive"], "rulesLength()"))
-        status = None
-        if rules:
-            w = words(cast_call("lasna", state["reactive"], "ruleAt(uint256)", 0, json_out=True))
-            if len(w) >= 7:
-                status = w[5]  # Rule { user, amountWeth, stopPrice, nonce, slippage, status, pendingUntil }
-        print(f"  mirror: venues={venues} with reserve={mirrored} rules={rules} status={status}")
+        # Rule { user, amountWeth, stopPrice, nonce, slippage, status, pendingUntil }; status 1 = armed.
+        # The table is append-only, so rule 0 may be an executed rule from an earlier run: an armed rule
+        # anywhere in it is what a trigger needs, and RULE_USER pins the one this run is about.
+        wanted = (os.environ.get("RULE_USER") or "").lower()[-40:]
+        armed = None
+        for i in range(rules):
+            w = words(cast_call("lasna", state["reactive"], "ruleAt(uint256)", i, json_out=True))
+            if len(w) >= 7 and w[5] == 1:
+                user = ("%x" % w[0])[-40:]
+                armed = user if armed is None else armed
+                if wanted and user == wanted:
+                    armed = user
+                    break
+        print(f"  mirror: venues={venues} with reserve={mirrored} rules={rules} armed={armed}")
         # Every registered venue must have a *priced* quote (reserves and the venue's own publication time):
         # after this release a venue with no timestamp is mirrored but not priced, and a sale needs at least one
         # fresh comparison venue to corroborate it. Waiting for the execution venue alone would let the trigger
         # run against a stale comparison and produce no callback at all.
-        if exec_mirrored and mirrored >= venues and rules >= 1 and status == 1:
+        if exec_mirrored and mirrored >= venues and armed and (not wanted or armed == wanted):
             print("  mirror warm: reserves and armed rule are visible on Lasna")
             return True
         time.sleep(6)
