@@ -479,7 +479,8 @@ docs/                                architecture, judge guide, mutant catalogue
 ```
 
 A read-only dashboard that queries both chains over public RPC is served at
-https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing) and the 114-second demo (recorded on the previous deployment), built from
-the same record, at https://check.amerb.com/pulseguard/pulseguard-demo-v7.mp4.
+https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing), and the 110-second demo cut recorded on this deployment — the
+refusal, the retry and the payment, plus the live sandbox and the verified source — is at
+https://check.amerb.com/pulseguard/pulseguard-demo-v8.mp4.
 
 MIT licensed. No server, no key, no off-chain component runs anywhere.
