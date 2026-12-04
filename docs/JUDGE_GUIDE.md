@@ -31,9 +31,9 @@ Blocks 67092966 -> Lasna 9890380 -> 67092972:
 **6 Base blocks of 200 ms, 1.20 s** from the trade to the payment. Timing: 1,200 ms, read from the two Base block headers' own `timestampMs` fields (1796340462000 -> 1796340463200).
 The individual hops are not observable from the two ledgers and are not claimed.
 
-The guard's own event in the callback transaction is the record: `amountIn` 2.50 mWETH,
-`amountOut` 5,738.15 mUSDC, `minOut` 5,680.77 mUSDC,
-`triggerPrice` 2,372.00, `nonce` 1, `attemptId` 1
+The guard's own event in the callback transaction is the record: `amountIn` 1.00 mWETH,
+`amountOut` 2,354.15 mUSDC, `minOut` 2,330.61 mUSDC,
+`triggerPrice` 2,390.00, `nonce` 1, `attemptId` 1
 (the event carries the attempt id, and so does the calldata that produced it).
 
 Of the eight `protect(...)` arguments, seven are byte-identical to the payload Lasna asked for. The eighth,
