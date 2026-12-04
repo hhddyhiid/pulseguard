@@ -226,12 +226,12 @@
     </a>
     <a class="chip" href="#record">
       <div class="k">Usefulness</div>
-      <div class="v" id="chipUsefulness">A position is sold 0.80–1.20 s after the price crosses the stop, at or above the owner's floor</div>
+      <div class="v" id="chipUsefulness">A position is sold 1.00–1.20 s after the price crosses the stop, at or above the owner's floor — and a witness that has gone quiet stops the sale at the destination</div>
       <div class="s">the whole record ↓</div>
     </a>
     <a class="chip" href="#verify">
       <div class="k">Craft</div>
-      <div class="v" id="chipCraft">167 tests (directed, fuzz and invariants), 220 of 220 mutants killed, an audit script a judge runs with bare Python 3, and a replay that reads the same public RPCs</div>
+      <div class="v" id="chipCraft">167 tests (directed, fuzz and invariants), 226 of 226 mutants killed, an audit script a judge runs with bare Python 3, and a replay that reads the same public RPCs</div>
       <div class="s">verify it in two commands ↓</div>
     </a>
   </div>
@@ -553,7 +553,7 @@
         <div><span class="o">… every pinned receipt, event field and the control's counterfactual</span></div>
         <div><span class="o">All checks in this script match the record.</span></div>
         <div style="margin-top:8px"><span class="c">$ forge test</span> <span class="o">→ 167 passed, 0 failed (directed, fuzz and invariants)</span></div>
-        <div><span class="c">$ python3 script/mutants.py</span> <span class="o">→ 220 of 220 mutants killed</span></div>
+        <div><span class="c">$ python3 script/mutants.py</span> <span class="o">→ 226 of 226 mutants killed</span></div>
         <div><span class="c">$ ./verify.sh</span> <span class="o">→ build + tests + the local two-chain loop, control included</span></div>
       </div>
       <div class="note">The audit script is plain Python 3: it talks to the two public RPCs with <span class="mono">urllib</span>. It checks the pinned transactions and the control, not the deployment's whole history, its debt, the proxy's upgrade authority or runtime-byte equality — those are listed in the README's limits section and read from the guard's event log.</div>
