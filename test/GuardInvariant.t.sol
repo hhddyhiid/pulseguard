@@ -177,7 +177,9 @@ contract GuardInvariantTest is Test {
         weth = new TestAsset("Mock Wrapped Ether", "mWETH", 18, address(this));
         pool = new PulsePool(address(usdc), address(weth), 30);
         beta = new PulsePool(address(usdc), address(weth), 30);
-        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool), address(beta));
+        guard = new PositionGuard{value: 1 ether}(
+            IPayable(proxy), reactive, weth, usdc, address(pool), address(beta)
+        );
 
         usdc.mint(lp, 1_000_000e6);
         weth.mint(lp, 500e18);

@@ -75,7 +75,9 @@ contract PositionGuardTest is Test {
         pool = new PulsePool(address(usdc), address(weth), 30);
         beta = new PulsePool(address(usdc), address(weth), 30);
 
-        guard = new PositionGuard{value: 1 ether}(IPayable(proxy), reactive, weth, usdc, address(pool), address(beta));
+        guard = new PositionGuard{value: 1 ether}(
+            IPayable(proxy), reactive, weth, usdc, address(pool), address(beta)
+        );
 
         usdc.mint(lp, 500_000e6);
         weth.mint(lp, 500e18);
@@ -925,7 +927,7 @@ contract PositionGuardTest is Test {
         weth.approve(address(blind), type(uint256).max);
         vm.stopPrank();
         // The mute venue is fresh by construction; it still cannot be read, so it is refused, not trusted.
-        (,,, , bool corroborated, string memory reason) = blind.corroboration();
+        (,,,, bool corroborated, string memory reason) = blind.corroboration();
         assertFalse(corroborated);
         assertEq(reason, "COMPARISON_UNAVAILABLE");
     }

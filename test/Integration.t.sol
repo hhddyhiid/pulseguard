@@ -48,10 +48,9 @@ contract IntegrationTest is Test {
         beta = new PulsePool(address(usdc), address(weth), 30);
 
         reactive = new PulseGuardReactive(address(this));
-        guard =
-            new PositionGuard{value: 1 ether}(
-                IPayable(proxy), address(reactive), weth, usdc, address(alpha), address(beta)
-            );
+        guard = new PositionGuard{value: 1 ether}(
+            IPayable(proxy), address(reactive), weth, usdc, address(alpha), address(beta)
+        );
 
         reactive.addVenue(BASE_SEPOLIA, address(alpha), 30, true, 1e12);
         reactive.addVenue(BASE_SEPOLIA, address(beta), 30, true, 1e12);
