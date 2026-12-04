@@ -1,0 +1,72 @@
+Chains
+  [ok] Base Sepolia chain id: 84532
+  [ok] Reactive Lasna chain id: 5318007
+
+Leg 1 - the origin trade (Base Sepolia)
+  [ok] status: 1
+  [ok] block: 67082395
+  [ok] gas used: 81186
+  [ok] sent to a monitored venue: 0xda98452b24ddda3978d5370c4cbcadf0c86a399e
+  [ok] Swap amountIn: 20000000000000000
+  [ok] Swap amountOut: 49812708
+  [ok] Swap post-trade ALPHA reserves: [199900349715, 80040000000000000000]
+  [info] ALPHA after the trade: 2,497.51 mUSDC per mWETH
+
+Leg 2 - the decision (Reactive Lasna)
+  [ok] status: 1
+  [ok] block: 9888443
+  [ok] gas used: 184714
+  [ok] the transaction input embeds the origin hash: True
+  [ok] ProtectionRequested user: 0xe924e8e4cbfe53252848fbe40e6bbf750ccb6842
+  [ok] ProtectionRequested trigger price: 2322795054132530120481
+  [ok] ProtectionRequested minOut: 4477762603
+  [ok] ProtectionRequested exec pool: 0x06ef45976a98f943370caa3ecd997ebc3e3d0ba2
+  [ok] payload user: 0xe924e8e4cbfe53252848fbe40e6bbf750ccb6842
+  [ok] payload rule nonce: 1
+  [ok] payload attempt id: 2
+  [ok] payload trigger price: 2322795054132530120481
+  [ok] payload minOut: 4477762603
+
+Leg 3 - the callback (Base Sepolia)
+  [ok] status: 1
+  [ok] block: 67082400
+  [ok] gas used: 197064
+  [ok] PositionGuard among the log emitters: True
+  [ok] delivered payload user equals the request: 0xe924e8e4cbfe53252848fbe40e6bbf750ccb6842
+  [ok] delivered payload minOut equals the request: 4477762603
+  [ok] delivered payload triggerPrice equals the request: 2322795054132530120481
+  [ok] delivered payload nonce equals the request: 1
+  [ok] delivered payload attemptId equals the request: 2
+  [ok] delivered payload observedAt equals the request: 1796338215
+  [ok] delivered payload decidedAt equals the request: 1796338347
+  [ok] the proxy filled in the reactive contract as sender: 0x07c6db8ea22714b2d5ee7fcb0eed19cc1b240cd6
+  [ok] RuleProtected user: 0xe924e8e4cbfe53252848fbe40e6bbf750ccb6842
+  [ok] RuleProtected amountIn: 2000000000000000000
+  [ok] RuleProtected amountOut: 4522992529
+  [ok] RuleProtected trigger price: 2322795054132530120481
+  [ok] RuleProtected rule nonce: 1
+  [ok] RuleProtected attemptId (the event carries it): 2
+  [ok] RuleProtected attemptId equals the scheduled calldata's: 2
+  [ok] RuleProtected minOut (the effective floor) equals the record: 4477762603
+  [ok] effective floor is at least the requested floor: True
+  [ok] the fill is at or above the effective floor: True
+  [ok] mUSDC actually transferred from the guard to the user: 4522992529
+
+Timing, from the two block headers
+  [ok] Base blocks between origin and callback: 5
+  [ok] milliseconds between the two blocks (RPC timestampMs): 1000
+  [info] 67082395 @ 1796338347800 ms -> 67082400 @ 1796338348800 ms
+  [ok] block-distance figure matches the record: 1000
+
+Control runs - a dislocated venue must not fire
+
+After the control: was the venue actually restored?
+  [info] no restore transaction in the record
+
+Deployed code
+  [ok] PositionGuard 0x0a9e3Ce20C4c839e52217869fAB95D8E19Cc1330 has code (13,722 bytes)
+  [ok] PulsePool ALPHA 0x06eF45976A98F943370CAa3ECD997ebc3e3d0ba2 has code (4,745 bytes)
+  [ok] PulseGuardReactive 0x07c6db8ea22714b2d5ee7fcb0eed19cc1b240cd6 has code (23,453 bytes)
+
+All checks in this script match the record.
+Not checked here: the historical fires() counter, the deployment's whole rule history, the reactive contract's debt and funding, the callback proxy's upgrade authority, and whether the compiled source equals the deployed runtime bytes. Those need the guard's event log, the system contract's storage and a local build; docs/JUDGE_GUIDE.md says where each is read.

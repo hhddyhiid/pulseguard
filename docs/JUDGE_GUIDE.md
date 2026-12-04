@@ -7,28 +7,28 @@ script disagrees with the record; what that script covers - and what it does not
 
 ## 0. The whole record on this deployment (20 s)
 
-One guard, one reactive contract, never re-deployed: **3 rules paid automatically, 13,846.21 mUSDC in total**, and **2 crossings that moved nothing**. The walkthrough below opens the fastest payment; this table is everything else on the same pair of contracts.
+One guard, one reactive contract, never re-deployed: **3 rules paid automatically, 10,462.92 mUSDC in total**, **2 refusals that moved nothing**, and **1 rule still armed**. The walkthrough in §1 opens the fresh operator's payment (the fastest, 1.20 s); this table is everything else on the same pair of contracts.
 
 | Rule | Stop | Size | Outcome | Evidence |
 | --- | --- | --- | --- | --- |
-| v1-first-rule | 2,400 | 2.00 mWETH | **paid 4,522.27 mUSDC** at 2,322.41, 1.00 s | [decide](https://lasna.reactscan.net/tx/0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36) · [pay](https://base-sepolia.blockscout.com/tx/0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786) |
-| v2-warm-market | 2,450 | 1.50 mWETH | **paid 3,585.79 mUSDC** at 2,442.00, 1.20 s | [decide](https://lasna.reactscan.net/tx/0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e) · [pay](https://base-sepolia.blockscout.com/tx/0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779) |
-| v3-deeper-crash | 2,380 | 2.50 mWETH | **paid 5,738.15 mUSDC** at 2,372.00, 0.80 s | [decide](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) · [pay](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) |
-| control-single-venue | — | — | **no callback · `VenueAnomaly` on Lasna**, nothing sold | [decide](https://lasna.reactscan.net/tx/0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7) |
-| v4-floor-refusal | 2,400 | 2.50 mWETH | **refused · `BELOW_USER_FLOOR`**, nothing sold | [decide](https://lasna.reactscan.net/tx/0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5) · [refuse](https://base-sepolia.blockscout.com/tx/0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5) |
+| v2-deployer-recovered | 2,400 | 2.00 mWETH | **paid 4,522.99 mUSDC** at 2,322.80, 1.00 s — attempt 2, after `CORROBORATION_LOST` refused attempt 1 | [decide](https://lasna.reactscan.net/tx/0x0e9e467b2fa28be377d27e388ec2bf030b0c5fcad13ab042af27a346c0b4d52b) · [pay](https://base-sepolia.blockscout.com/tx/0x9fa9240db0e1a7eb19799761e5af9661b57ca722ea36946ec050f2c08063fad4) |
+| v2a-retry-after-gas | 2,400 | 1.50 mWETH | **paid 3,585.77 mUSDC** at 2,442.00 — attempt 2, after a delivery died inside the relayer's gas budget | [decide](https://lasna.reactscan.net/tx/0x64ba13c9b1e62538d866465d9734e18f3ccc4adf0eb8b08aed0159418d4e75b5) · [pay](https://base-sepolia.blockscout.com/tx/0x763af787c9333ee94dd002b64ceb788f16a2b9045cd930d29fa1f05155f4d4a9) |
+| v2c-fresh-operator | 2,400 | 1.00 mWETH | **paid 2,354.15 mUSDC** at 2,390.00 in **1.20 s**, attempt 1, wallet created for this run | [decide](https://lasna.reactscan.net/tx/0xd8ca260f683a6ebf38641de64489ddffd38550019915e4010cfe1ea1692fffed) · [pay](https://base-sepolia.blockscout.com/tx/0xbada66fb7f087dab542251ad02083d5145c886134241f77f7c2e12617adb1a34) |
+| v2b-armed | 2,380 | 2.50 mWETH | **still armed, never fired** | [arm](https://base-sepolia.blockscout.com/tx/0x020aefecd09b5be566d2ecabc9849b80e9feca2073082b0ab1e9fb8cd049977e) |
+| the two refusals | — | — | `CORROBORATION_LOST(COMPARISON_STALE)` at delivery, nothing sold · a delivery that ran out of gas, nothing sold | [refuse](https://base-sepolia.blockscout.com/tx/0x23664f12f0031f4307b2bbbef9ae6e350c0224f8e16e6a6804b0a7fa59b15ed9) · [out of gas](https://base-sepolia.blockscout.com/tx/0xdb39c04646b8be87b960e46a454c200067edb48abb12c0f3b337088783a13ef4) |
 
-**What the four official criteria can check here.** *Execution*: the three payments and two refusals above, each with its own origin, decision and outcome transaction. *Integration*: the decision is made by the Lasna contract from the venues' own swap logs — no keeper, no oracle, no backend; delete the reactive half and no sale happens. *Usefulness*: a position leaves 0.80-1.20 s after the venue prints through the stop, at or above the owner's slippage and absolute floors. *Craft*: 159 tests (directed, fuzz and handler-based invariants), 220 of 220 single-point mutants killed across six operators (`docs/MUTANTS.md` has the catalogue), a bare-Python audit (`ops/verify_chain.py`), a replayable dashboard and a 114-second cut (Sourcify, the suite, the mutant sweep and the sandbox dragged by hand), all generated from the same record.
+**What the four official criteria can check here.** *Execution*: the three payments and two refusals above, each with its own origin, decision and outcome transaction, and the fourth rule still armed. *Integration*: the decision is made by the Lasna contract from the venues' own swap logs — no keeper, no oracle, no backend; delete the reactive half and no sale happens. *Usefulness*: a position leaves 1.00-1.20 s after the venue prints through the stop, at or above the owner's slippage and absolute floors — and a witness venue that has gone quiet stops the sale **on the destination**, which is the refusal in the last row. *Craft*: 167 tests (directed, fuzz and handler-based invariants), 226 of 226 single-point mutants killed across six operators (`docs/MUTANTS.md` has the catalogue), a bare-Python audit (`ops/verify_chain.py`), six Sourcify exact matches, a replayable dashboard that reads both chains live, and a 114-second cut (recorded on the previous deployment).
 
 ## 1. Look at the loop that ran (30 s)
 
 | Step | What to look for | Link |
 | --- | --- | --- |
-| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the armed stop of 2,380 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43) |
-| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189) |
-| Callback | `deliverCallback` from the proxy: the guard re-reads the venue, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c) |
+| Origin event | `swapExactIn` on the ALPHA pool; the venue's quote crosses the fresh operator's armed stop of 2,400 | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xcbd73e4237be182146ab527e3d1b878618b7202bd917e345f2462fcb5e9467b6) |
+| Reactive | the Lasna transaction that consumed that log: its input embeds the origin hash, and `ProtectionRequested` is emitted in it | [Reactscan tx](https://lasna.reactscan.net/tx/0xd8ca260f683a6ebf38641de64489ddffd38550019915e4010cfe1ea1692fffed) |
+| Callback | `deliverCallback` from the proxy: the guard re-reads **both** venues and their publication times, sells the escrowed position and pays the owner | [Base Sepolia tx](https://base-sepolia.blockscout.com/tx/0xbada66fb7f087dab542251ad02083d5145c886134241f77f7c2e12617adb1a34) |
 
-Blocks 65351928 -> Lasna 9569762 -> 65351932:
-**4 Base blocks of 200 ms, 0.80 s** from the trade to the payment. Timing: 800 ms, read from the two Base block headers' own `timestampMs` fields (1795992254400 -> 1795992255200).
+Blocks 67092966 -> Lasna 9890380 -> 67092972:
+**6 Base blocks of 200 ms, 1.20 s** from the trade to the payment. Timing: 1,200 ms, read from the two Base block headers' own `timestampMs` fields (1796340462000 -> 1796340463200).
 The individual hops are not observable from the two ledgers and are not claimed.
 
 The guard's own event in the callback transaction is the record: `amountIn` 2.50 mWETH,
@@ -84,7 +84,7 @@ price of 0.00.
    paying chain the authority: rule version, attempt id, decision age *and* price age, the venue's own spot
    price, the user's slippage tolerance and absolute floor, atomic payout.
 3. `src/amm/PulsePool.sol` - the venue; every trade emits `Swap` carrying the post-trade reserves.
-4. `test/` - 159 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
+4. `test/` - 167 tests, including `test/Integration.t.sol`, which runs both real contracts and lets
    their own events be the only channel between them (cancel, re-arm, a late callback, a dislocated venue).
 
 The user's absolute floor on this deployment was **5,234.07 mUSDC** for the whole position: below it the
@@ -93,7 +93,7 @@ guard refuses the fill however the quote was produced (`RuleAttemptRefused(..., 
 ## 5. Reproduce it (optional)
 
 ```bash
-./verify.sh                    # build + 159 tests + the whole loop on a local chain, including the control
+./verify.sh                    # build + 167 tests + the whole loop on a local chain, including the control
 python3 ops/verify_chain.py    # re-derive the recorded numbers from the chain
 ```
 

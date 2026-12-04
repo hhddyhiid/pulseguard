@@ -1,114 +1,41 @@
-# DoraHacks submission - the text for each field
+# What is on DoraHacks Build 52451 (saved 2026-12-04, not submitted)
 
-Generated from the recorded run by `ops/fill_docs.py`; regenerate instead of editing a number by hand.
+This file mirrors the text currently saved on the Build page. Edit it here first, then paste the same text into
+the page — the page's editor collapses paragraph breaks, so the body below is written as one block with `||`
+section separators rather than as headings.
 
-## Build page
+## Name
 
-**Name**
-PulseGuard - a cross-chain stop-loss that will not act on one venue's price
+PulseGuard — a cross-chain stop-loss that will not act on one venue's price
 
-**Brief description (the one-line card)**
-Two Base Sepolia venues feed a Reactive Lasna contract that mirrors their reserves, requires the venues to
-agree before a stop can fire, computes the exact minOut floor and calls a guard that re-verifies the venue and
-the user's own floors on Base Sepolia before it sells. Recorded loop: 1.00 s / 1.20 s / 0.80 s across 3 separate rules on the same deployment, measured from the two Base block headers' own timestampMs fields of each loop. Control: one venue pushed
-13.7% away from the other (of its own price), through the stop and still above the owner's floor - no callback, no sale.
+## Brief description (231 of 256 characters)
 
-**Tags (as set on the Build page)**
-Crypto / Web3 · DeFi · Base · Reactive
+Two Base venues feed a Lasna contract, and the guard on Base re-reads the second venue at delivery. v2: 3 positions paid in 1.00/1.20 s (10,462.92 mUSDC), one CORROBORATION_LOST refusal recovered on attempt 2, one rule still armed.
 
-**GitHub**
-https://github.com/hhddyhiid/pulseguard
+## Body
 
-**Video (direct .mp4, served as video/mp4)**
-https://check.amerb.com/pulseguard/pulseguard-demo-v7.mp4
+PulseGuard — a cross-chain stop-loss that will not act on one venue's price. Reactive Omni Buildathon, track "Every Second Counts". Base Sepolia (the money) ⇄ Reactive Lasna (the decision). Deployment v2, 4 Dec 2026: every address and hash below was re-read from public RPC, and ops/verify_chain.py re-checks them with nothing but Python 3.
 
-## Organizer questions
+|| ADDRESSES: PositionGuard, holds the money (Base Sepolia 84532) 0x0a9e3Ce20C4c839e52217869fAB95D8E19Cc1330 · PulseGuardReactive, makes the decision (Reactive Lasna 5318007) 0x07c6db8ea22714b2d5ee7fcb0eed19cc1b240cd6 · execution venue ALPHA 0x06eF45976A98F943370CAa3ECD997ebc3e3d0ba2 · comparison venue BETA 0xDa98452b24DDdA3978d5370C4cbcADf0C86a399e · mUSDC 0x20A510b083727E3b49ac2114247ffE429DB6e940, mWETH 0xb1A1bb0FA94976dc0D49e7930157471Fd218F51d · hosted dashboard, reads both chains live: https://check.amerb.com/pulseguard/dashboard/ · all six deployed contracts are exact-match verified on Sourcify.
 
-**Deployed contract addresses, and which network (Reactive mainnet or Lasna)?**
+|| WHAT v2 CHANGES, AND WHY: three reviewers said the same thing about v1 — corroboration was decided on Lasna, and by the time the callback landed on Base the witnessing quote could be stale or gone, with nothing on the destination able to notice. v2 moves that check into the contract that holds the funds. PulsePool now stamps lastSyncAt on every reserve change, so "when did this venue last quote" is answerable on Base (a real Uniswap V2 pair answers through the third reserve word). PositionGuard takes a second immutable comparison pool and, inside protect(), asks both venues again: the witness must have published inside COMPARISON_TTL = 300 s, and the two venues must still sit inside the same 10% band, re-measured there. Otherwise the sale is refused with CORROBORATION_LOST — escrow untouched, rule still armed, one attempt spent, the next numbered decision free to try again.
 
-Reactive **Lasna testnet** (chain 5318007):
-`PulseGuardReactive` = 0xC5f7BCdC23679Eae68d3143D1BC804Fd7856B539
+|| THE RECORD ON v2 (one guard, one reactive contract, nothing re-deployed between runs): 3 rules paid automatically · 2 refusals on chain · 1 rule still armed · 10,462.92 mUSDC paid · 3 separate owners. The refusal this release exists for — CORROBORATION_LOST(COMPARISON_STALE), owner 0xe924…6842, refused at delivery one second after the crash, nothing sold: 0x23664f12f0031f4307b2bbbef9ae6e350c0224f8e16e6a6804b0a7fa59b15ed9 (Base block 67,081,739). The same rule version protected 128 s later: 2.00 mWETH → 4,522.99 mUSDC at 2,322.80, attempt 2: 0x9fa9240db0e1a7eb19799761e5af9661b57ca722ea36946ec050f2c08063fad4. 1.50 mWETH → 3,585.77 mUSDC at 2,442.00 for 0x1886…64AC, paid on attempt 2 after one delivery died in the relayer's gas budget: 0x763af787c9333ee94dd002b64ceb788f16a2b9045cd930d29fa1f05155f4d4a9. 1.00 mWETH → 2,354.15 mUSDC at 2,390.00, 1.20 s end to end, for 0xb9e8…c3d8 — a wallet generated for this round with no history on either chain: 0xbada66fb7f087dab542251ad02083d5145c886134241f77f7c2e12617adb1a34. One rule left armed at stop 2,380 by 0x3177…D4Ed, never fired: arm 0x020aefecd09b5be566d2ecabc9849b80e9feca2073082b0ab1e9fb8cd049977e.
 
-Base Sepolia (chain 84532):
-`PositionGuard` = 0x28410EF20c46EC1F0095111e29e29E2fA67F5CA4
-`PulsePool` ALPHA (execution venue) = 0xF2c6455E74F1aA0B742ff26712D794736DCb4eF7
-`PulsePool` BETA (corroborating venue) = 0xD36fe7b165e09842A721Ab025a9259F39F22665a
-`TestAsset` mUSDC = 0xeaA65e257b6aCB9338e01FC1c4EF10D48BD52cDd
-`TestAsset` mWETH = 0x3b74A00D7698e0437c0bfC62B763fBB9D5Ca16Ed
+|| WHY THAT REFUSAL IS THE WHOLE POINT: BETA's last publication was left to age to 330 s — inside the mirror's one-hour window, outside the guard's five-minute one. A 3 mWETH sale pushed ALPHA to 2,322.80, through the 2,400 stop; Lasna mirrored it, corroborated it against BETA, priced the floor at 4,477.76 mUSDC and requested the callback (Lasna tx 0x0e9e467b2fa28be377d27e388ec2bf030b0c5fcad13ab042af27a346c0b4d52b). The guard received it one second later, asked BETA again, found the quote 330 s old, and refused. A dust trade republished BETA, the mirror waited out its retry cooldown, and attempt 2 sold the same rule version. Refusal and recovery, both on chain, 128 s apart.
 
-**Transaction hashes showing the full loop, from origin event to callback**
+|| THE DESTINATION IS NOT A PASS-THROUGH: the guard re-reads the venue itself and checks the rule version, the attempt id, the age of the decision and of the price behind it, its own quote fetches, the user's slippage floor and the user's absolute floor; a payout outside the swap's try reverts the whole call so nothing is stranded. A rule version and an attempt id travel in every callback, so a duplicate or a replayed delivery cannot settle the live rule. A callback that produces no answer is retried; five spent attempts end the version on both chains, and the mirror keeps its record until the guard's own end-of-rule event confirms it.
 
-Rule v1-first-rule - stop 2,400, 2.00 mWETH, 150 bps - paid 4,522.27 mUSDC at 2,322.41 in 1.00 s:
-  origin  (Base Sepolia, block 65208154): 0x26f651275b9a37ebf6b4277167af35fc562682bd8946d8f075deac7dfe04e291
-  reactive (Lasna, block 9543237): 0x3d8081f6e589cd2ade2b3cfd758c1f332180ba97e457f8bbc1074c54554d1b36
-  callback (Base Sepolia, block 65208159): 0xfd7eecce579f5a2ab85d350646bcef43186f5fd652ed1ae3b5bfa325c8aaf786
-  arm     (Base Sepolia): 0x51189d3c03d9a24a1d235060282b9c5703ed5d23ebd83cce59257c31d667b9e5
+|| ONE CALLBACK THAT FAILED, KEPT IN THE RECORD: lowering the callback gas limit to 250,000 to save REACT looked free. It was not — the relayer sized the destination transaction from it, forwarded about 72k gas, protect() ran out of gas inside the destination, the proxy emitted CallbackFailure and the guard produced no event. `cast run` prints the frame. The limit went back to 400,000 and the next attempt protected the rule; the failed attempt stays in runs.json as delivery-out-of-gas instead of being quietly dropped.
 
-Rule v2-warm-market - stop 2,450, 1.50 mWETH, 200 bps - paid 3,585.79 mUSDC at 2,442.00 in 1.20 s:
-  origin  (Base Sepolia, block 65349116): 0x60d7b06ed19f6d8710d5cb8f4d85f8bef8ac164b72b900535314d00c4d7baed2
-  reactive (Lasna, block 9569251): 0x67dd7c98ee8dbfc143f338ffabfb42b6fd8433b271a5cf0369f24ca0b575d17e
-  callback (Base Sepolia, block 65349122): 0xa12aa1b1f0ab3e35d4b68317d5e5aa2df062fa08757f6c22c59efa55cdd8a779
-  arm     (Base Sepolia): 0x46d5add4ffeceb63fd664636a1eff73f43b50146e6beda3a958c693c1b5e930b
+|| VERIFY IT YOURSELF: ./verify.sh builds, runs 167 tests and replays the whole loop (refusal path included) on a local anvil chain. `python3 ops/verify_chain.py` needs Python 3 alone and re-checks every pinned receipt, the delivered payload argument for argument, the payout and the millisecond gap between the two Base blocks — no key, no library. `python3 ops/replay_market.py run --days 7` runs the same rule over 7 days of real Base mainnet WETH/USDC swaps (173,693 of them): a 2% stop exits 1.78 points better than holding, the two venues never disagreed by more than 3.29%, and at a 1.5% tolerance the best sandwich front-run is 63,993 USDC for the attacker's 318.63 against the owner's 455.95 of the 599.94 the tolerance allows. `forge test` → 167 passing; `script/mutants.py` → 226 single-point mutants, all killed, a survivor fails CI; all six contracts exact-match on Sourcify.
 
-Rule v3-deeper-crash - stop 2,380, 2.50 mWETH, 250 bps - paid 5,738.15 mUSDC at 2,372.00 in 0.80 s:
-  origin  (Base Sepolia, block 65351928): 0xba50c8410085456150bff6cf6a4f0658d535fd3018743846c418f56fe54f7b43
-  reactive (Lasna, block 9569762): 0xf873c3a85aa8d3b1c8f38394d23706757b15ac97baa2b2a1104e65eee236d189
-  callback (Base Sepolia, block 65351932): 0x20d19ffc404393bbe9f75c02d57c6401a13801195acef75805826f10e113f04c
-  arm     (Base Sepolia): 0x4e3cb21dbae91aa1258c65247523f8e194f248a5fcbabbe10327f185f436a9a9
+|| THE FOUR CRITERIA, ONE LINE EACH: Execution — 3 payments and 2 refusals on chain, each with its origin trade, its Lasna decision and its Base outcome linked; 1.00 s and 1.20 s measured from the two Base block headers. Integration — the decision is made on Reactive Lasna from the venues' own swap logs, no keeper, no oracle, no backend; delete the reactive half and nothing sells. Usefulness — a position leaves 1.00–1.20 s after the price crosses, at or above the owner's own floors, and a witness that has gone quiet or disagrees stops the sale on the destination, not just on the mirror. Craft — 167 tests, a bare-Python chain audit, a replay that prices real depth and MEV, six Sourcify exact matches, a dashboard that reads both chains live and replays every crossing, and a mutant sweep wired into CI.
 
-Refusal control-single-venue - nothing sold: single-venue dislocation — VenueAnomaly on Lasna, no callback was requested
-  origin  (Base Sepolia): 0x385bfee99f4014fe577ff82a40a07d83f56b50b64607a7592a64173fb9ce2646
-  reactive (Lasna): 0xb1355c08fc10d8cf698576785d7c67b250a0fb8e824fc6948872bbe1db88aee7
+|| WHAT v2 DOES NOT DO: no mainnet money — Base mainnet ETH and Reactive mainnet REACT would be a real cost, so the deployment is on test nets and ops/replay_market.py answers "would this work on real prices" instead. No independent third-party user — the fresh wallet is independent of the deployer but was funded by it for gas. No new video — the cut in the video field walks the v1 deployment; the flow is unchanged, the addresses are not. An exhausted rule ends on the next corroborated crossing rather than on a timer; rule slots carry no rent; the callback proxy is Reactive Network's and is trusted to say who called. docs/RUN-V2.md is the full record; docs/run5/ keeps v1 as history.
 
-Refusal v4-floor-refusal - nothing sold: BELOW_USER_FLOOR — nothing sold, the stop stayed armed
-  origin  (Base Sepolia): 0x90349f34e44a7dd96b12de81b9aeca8b008e4e1c74aa9e70104243163c4700cb
-  reactive (Lasna): 0xefdb889b88cd73dba9564510a5fc3b07a0543023c286fe5a5372fac5925dfca5
-  refusal (Base Sepolia): 0x7e84d1ef5f0c009a1be3b693b5f961b900e05c455f7a15460983889912f21ac5
-  cancel  (Base Sepolia): 0x6f5689db2727bfb25a25a09329cf1ae107dbd0748117e794f9537a9366db5560
+## Links on the page (unchanged)
 
-**For Every Second Counts: what full-loop latency did you measure, and how?**
-
-1.00 s / 1.20 s / 0.80 s across 3 separate rules on the same deployment, measured from the two Base block headers' own timestampMs fields of each loop. The two Base blocks are the measurement's whole basis: `ops/verify_chain.py` reads those headers
-again and asserts the millisecond difference equals the recorded one. The individual hops - relay, Lasna
-execution, delivery - cannot be separated from either ledger, so they are not quoted.
-
-**Was this your first time building with Reactive? Your first smart contract?**
-
-This was my first Reactive project, and it is also the first set of contracts I have deployed. The reactive
-contract is not a relay: it mirrors reserves and rules, requires a second venue to corroborate a price,
-numbers every attempt, runs a per-rule state machine with a bounded attempt budget, and refuses payloads it
-cannot use.
-
-**What was the hardest part of building with Reactive?**
-
-Making the two chains agree, and keeping them agreeing under hostile input. Four failures that only careful
-adversarial reading found, each now a test:
-
-1. the trigger obeyed the execution venue alone whenever the second venue's quote had gone stale - the title of
-   the project was not what the code did (fixed by requiring a fresh corroborating quote, and treating a quiet
-   venue as an absent vote rather than consent);
-2. the mirror deleted its own record of a rule the moment it *asked* Base to abandon it, so a lost request left
-   Base holding the escrow while Lasna had forgotten the rule (fixed with an `Abandoning` state that waits for
-   Base's own end-of-rule event, and bounded retries);
-3. re-announcing a rule version reset its cooldown and could issue a second numbered request while the first
-   was in flight, and a replacement version inherited the old attempt budget (fixed: same-version
-   re-announcement is a no-op, a newer version starts at zero);
-4. `syncRule()` let any address with no position make the shared reactive chain pay to process guard events
-   (fixed: nothing is emitted for an address that never registered, and at most one re-announcement a minute).
-
-Earlier rounds fixed a terminal event for a newer rule version being discarded, a duplicated delivery spending
-the whole attempt budget, a retry path that an unpriceable rule could hold escrow behind for ever, a retry that
-stamped a new time on an old quote, and one rule's scheduling failure unwinding every other rule in the same
-reaction. Every fix is paired with the test that would have caught it - see `TEST_REPORT.md`.
-
-**How did you hear about the buildathon?**
-
-DoraHacks hackathon listing.
-
-**Looking for teammates**
-
-No.
-
-## Video script
-
-See `docs/DEMO_SCRIPT.md` (generated from the same record).
+- https://github.com/hhddyhiid/pulseguard
+- https://check.amerb.com/pulseguard/pulseguard-demo-v7.mp4
+- https://check.amerb.com/pulseguard/dashboard/

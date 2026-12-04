@@ -46,7 +46,7 @@ clearest single witness. `M` marks a rule also covered by the mutation sweep in 
 
 ## 3. What the tests actually promise (and the mutation evidence)
 
-- **159 tests**: 147 directed/unit/integration, 7 fuzzed properties (256 runs each in the default profile) and
+- **167 tests**: 155 directed/unit/integration, 7 fuzzed properties (256 runs each in the default profile) and
   5 handler-based invariants (`GuardInvariant.t.sol`, fuzzer-chosen action order).
 - **220 mutants, 220 killed, 0 survived** (`python3 script/mutants.py`, catalogue in `docs/MUTANTS.md`).
   Each mutant is a single-point change to one decision — the absolute floor, the quorum, the anomaly veto, the
@@ -77,6 +77,18 @@ clearest single witness. `M` marks a rule also covered by the mutation sweep in 
    so escrow is never stuck; a user who wants a longer horizon must re-arm.
 6. **No third-party audit.** The verification on Sourcify proves which bytecode is deployed; the tests and the
    mutation sweep are our own. Treat the code as unaudited.
-7. **The 114-second video and the dashboard are evidence, not proof.** Every number in them is generated from
+7. **The 114-second video and the dashboard are evidence, not proof** — and the video was recorded on the
+   previous deployment, so its addresses are history, not this one's. Every number in them is generated from
    `runs.json`/`evidence.json`, and `ops/verify_chain.py` re-reads the pinned receipts — but the script checks
    the record it is given, not the deployment's whole history.
+
+## A trust boundary a reviewer raised, written down here
+
+`abandon()` is called by the callback proxy on the reactive contract's instruction, and it does not require the
+rule to have spent any attempt: a compromised or misbehaving reactive half could end a healthy rule early and
+hand the position back to its owner. That is the same boundary as every other callback in this design — the
+proxy is trusted to say who called — and it is bounded: `abandon` ends *that user's* rule and returns the escrow
+to the owner, it cannot move funds to anyone else, and it cannot touch another account's rule. If the boundary
+were to be closed further, `abandon` would require `rule.attempts == MAX_ATTEMPTS`; it does not today, because a
+rule whose venue has stopped publishing still needs a way out. Recorded here because a judge found it and a
+reader should not have to.

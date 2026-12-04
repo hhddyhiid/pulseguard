@@ -1,6 +1,6 @@
 # PulseGuard — a cross-chain stop-loss that will not act on a single venue's price
 
-[![tests](https://img.shields.io/badge/tests-159%20passing%20%C2%B7%20220%2F220%20mutants-2bd4a4)](#3-deployed-addresses)
+[![tests](https://img.shields.io/badge/tests-167%20passing%20%C2%B7%20226%2F226%20mutants-2bd4a4)](#3-deployed-addresses)
 [![CI](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml/badge.svg)](https://github.com/hhddyhiid/pulseguard/actions/workflows/pulseguard-test.yml)
 [![Sourcify](https://img.shields.io/badge/Sourcify-5%2F5%20deployed%20contracts-2bd4a4)](#3-deployed-addresses)
 [![record](https://img.shields.io/badge/record-4%20payments%20%C2%B7%206%20rules-6ee7ff)](https://check.amerb.com/pulseguard/dashboard/)
@@ -56,7 +56,7 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 | | Step | What to open or run | What you should see |
 | --- | --- | --- | --- |
 | **1** | **The code at the address is this code** | [PositionGuard on Sourcify](https://repo.sourcify.dev/84532/0x0a9e3Ce20C4c839e52217869fAB95D8E19Cc1330) · [the reactive contract](https://repo.sourcify.dev/5318007/0x07c6db8ea22714b2d5ee7fcb0eed19cc1b240cd6) · [all six, §3](#3-deployed-addresses) | 6 of 6 deployed contracts are **exact matches** on Sourcify (creation and runtime, metadata included): the guard, both venues, both test tokens and the reactive contract. The same five Base Sepolia contracts are also verified on Blockscout, so the explorer you land on shows the source |
-| **2** | **Every rule is proved twice: by a test, then by breaking the code** | `git clone https://github.com/hhddyhiid/pulseguard && cd pulseguard`<br>`forge test -vv`<br>`python3 script/mutants.py` | **167 tests pass** (directed, 7 fuzzed properties, 5 handler-based invariants) and **220 single-point mutants, 220 killed, 0 survived** across six operators, one decision per mutant. A survivor, a skip or a compile error makes the script exit non-zero, and the CI badge above runs exactly these two commands |
+| **2** | **Every rule is proved twice: by a test, then by breaking the code** | `git clone https://github.com/hhddyhiid/pulseguard && cd pulseguard`<br>`forge test -vv`<br>`python3 script/mutants.py` | **167 tests pass** (directed, 7 fuzzed properties, 5 handler-based invariants) and **226 single-point mutants, 226 killed, 0 survived** across six operators, six of them written for this release's delivery-time check, one decision per mutant. A survivor, a skip or a compile error makes the script exit non-zero, and the CI badge above runs exactly these two commands |
 | **3** | **The decision itself is interactive** | <https://check.amerb.com/pulseguard/dashboard/#sandbox> | §04 of the dashboard: drag the execution venue's price between 1,700 and 2,700 mUSDC/WETH. At or below the stop while the corroborating venue's quote is inside 10%, the sale is admitted; above the stop there is nothing to protect; outside the band — or with no fresh second quote at all — the quorum refuses (`VenueAnomaly` / `VenueUncorroborated`) instead of selling |
 
 ## Where each criterion is evidenced
@@ -66,7 +66,7 @@ made the decision**, and **neither chain trusts a single venue's quote**:
 | **Execution** | **3 automatic payments** (4,522.99 + 3,585.77 + 2,354.15 = **10,462.92 mUSDC**) from **3 separate owners**, and **2 refusals on chain** — one of them the guard's own `CORROBORATION_LOST` at delivery — each with its origin trade, its Lasna decision and its Base outcome linked in §4. One payment was armed by a wallet created for this run with no relation to the deployer. The hosted dashboard replays each one step by step. |
 | **Integration** | The reactive contract does the work no ordinary app can: it mirrors the venues' own `Swap`/`Sync` logs, requires a second venue's fresh quote inside 10%, computes the fill floor from reserves it read itself, numbers the attempt and requests the callback. There is no keeper, no oracle and no backend; remove Lasna and no sale happens. |
 | **Usefulness** | A position leaves **1.00–1.20 s** after the venue prints through the stop, at or above the owner's slippage tolerance and absolute floor; a second venue that has gone quiet or disagrees **stops the sale at the destination**, not just on the reactive side. The same rule, replayed over **7 days of real Base mainnet WETH/USDC swaps** (173,693 swaps from two independent pools, [`docs/REPLAY.md`](docs/REPLAY.md)), prices its own size against the pool's real depth (0.02% impact for a 2 WETH sale, 0.27% for 25 WETH) and bounds what a sandwich can take. That is a stop-loss a real user could leave armed, not a demo that fires on anything. |
-| **Craft** | **167 tests** (`forge test`: directed, fuzzed and invariant), **220 of 220 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), `ops/replay_market.py` (real mainnet prices through the same constants), `ops/cost.py` (gas from each receipt), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
+| **Craft** | **167 tests** (`forge test`: directed, fuzzed and invariant), **226 of 226 single-point mutants killed** (`script/mutants.py`, six operators, catalogue in `docs/MUTANTS.md`), `ops/verify_chain.py` (bare Python 3, every pinned receipt and the control's counterfactual), `ops/replay_market.py` (real mainnet prices through the same constants), `ops/cost.py` (gas from each receipt), a replayable dashboard generated from the same record, and documentation that states what the audit does not cover. |
 
 ```
 Base Sepolia (200 ms blocks)         Reactive Lasna (1 s, instant finality)   Base Sepolia
@@ -479,7 +479,7 @@ docs/                                architecture, judge guide, mutant catalogue
 ```
 
 A read-only dashboard that queries both chains over public RPC is served at
-https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing) and the 114-second demo, built from
+https://check.amerb.com/pulseguard/dashboard/ (which replays every crossing) and the 114-second demo (recorded on the previous deployment), built from
 the same record, at https://check.amerb.com/pulseguard/pulseguard-demo-v7.mp4.
 
 MIT licensed. No server, no key, no off-chain component runs anywhere.

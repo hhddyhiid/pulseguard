@@ -1,0 +1,765 @@
+== forge build
+Compiling 42 files with Solc 0.8.30
+Solc 0.8.30 finished in 5.33s
+Compiler run successful with warnings:
+Warning (2018): Function state mutability can be restricted to view
+   --> test/PositionGuard.t.sol:799:5:
+    |
+799 |     function test_corroboration_isBoundToASecondDistinctVenue() public {
+    |     ^ (Relevant source part starts here and spans across multiple lines).
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/token/TestAsset.sol:21:29
+   |
+21 |     uint8 private immutable _decimals;
+   |                             ^^^^^^^^^ help: consider using: `_DECIMALS`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+  --> src/token/TestAsset.sol:28:5
+   |
+28 | /     modifier onlyOwner() {
+29 | |         if (msg.sender != owner) revert NotOwner(msg.sender);
+30 | |         _;
+31 | |     }
+   | |_____^
+   |
+help: wrap modifier logic to reduce code size
+   |
+28 ~     modifier onlyOwner() {
+29 +         _onlyOwner();
+30 +         _;
+31 +     }
+32 + 
+33 +     function _onlyOwner() internal {
+34 +         if (msg.sender != owner) revert NotOwner(msg.sender);
+35 +     }
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> test/Integration.t.sol:387:17
+    |
+387 |         require(bytes4(payload_) == PositionGuard.protect.selector, "selector");
+    |                 ^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'bytes4' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/guard/PositionGuard.sol:184:33
+    |
+184 |     ITestAsset public immutable weth;
+    |                                 ^^^^ help: consider using: `WETH`
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/guard/PositionGuard.sol:186:33
+    |
+186 |     ITestAsset public immutable usdc;
+    |                                 ^^^^ help: consider using: `USDC`
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/guard/PositionGuard.sol:188:30
+    |
+188 |     uint256 public immutable usdcScale;
+    |                              ^^^^^^^^^ help: consider using: `USDC_SCALE`
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/guard/PositionGuard.sol:193:30
+    |
+193 |     address public immutable pool;
+    |                              ^^^^ help: consider using: `POOL`
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[mixed-case-function]: function names should use mixedCase
+    --> test/PositionGuard.t.sol:1017:14
+     |
+1017 |     function alpha_buy(uint256 usdcIn) internal {
+     |              ^^^^^^^^^ help: consider using: `alphaBuy`
+     |
+     = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+    --> test/PositionGuard.t.sol:1043:30
+     |
+1043 |     address public immutable token0;
+     |                              ^^^^^^ help: consider using: `TOKEN0`
+     |
+     = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+    --> test/PositionGuard.t.sol:1044:30
+     |
+1044 |     address public immutable token1;
+     |                              ^^^^^^ help: consider using: `TOKEN1`
+     |
+     = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/guard/PositionGuard.sol:196:30
+    |
+196 |     address public immutable comparisonPool;
+    |                              ^^^^^^^^^^^^^^ help: consider using: `COMPARISON_POOL`
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> test/PositionGuard.t.sol:244:36
+    |
+244 |             address user = address(uint160(5_000 + i));
+    |                                    ^^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint160' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/guard/PositionGuard.sol:211:5
+    |
+211 | /     modifier onlyOwner() {
+212 | |         if (msg.sender != owner) revert NotOwner(msg.sender);
+213 | |         _;
+214 | |     }
+    | |_____^
+    |
+help: wrap modifier logic to reduce code size
+    |
+211 ~     modifier onlyOwner() {
+212 +         _onlyOwner();
+213 +         _;
+214 +     }
+215 + 
+216 +     function _onlyOwner() internal {
+217 +         if (msg.sender != owner) revert NotOwner(msg.sender);
+218 +     }
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/guard/PositionGuard.sol:216:5
+    |
+216 | /     modifier nonReentrant() {
+217 | |         require(_lock == 1, "reentrant");
+218 | |         _lock = 2;
+219 | |         _;
+220 | |         _lock = 1;
+221 | |     }
+    | |_____^
+    |
+help: wrap modifier logic to reduce code size
+    |
+216 ~     modifier nonReentrant() {
+217 +         _nonReentrantBefore();
+218 +         _;
+219 +         _nonReentrantAfter();
+220 +     }
+221 + 
+222 +     function _nonReentrantBefore() internal {
+223 +         require(_lock == 1, "reentrant");
+224 +         _lock = 2;
+225 +     }
+226 + 
+227 +     function _nonReentrantAfter() internal {
+228 +         _lock = 1;
+229 +     }
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/guard/PositionGuard.sol:741:29
+    |
+741 |             deviationBps_ = uint16((diff * BPS) / execPrice_);
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint16' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> test/PulseGuardReactive.t.sol:362:35
+    |
+362 |             _registerRule(address(uint160(1000 + i)), 1e18, 2_400e18);
+    |                                   ^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint160' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> test/PulseGuardReactive.t.sol:409:35
+    |
+409 |             _registerRule(address(uint160(1000 + i)), 1e18, 2_400e18);
+    |                                   ^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint160' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> test/PulseGuardReactive.t.sol:700:35
+    |
+700 |             _registerRule(address(uint160(2000 + i)), 1e18, 2_400e18);
+    |                                   ^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint160' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> test/PulseGuardReactive.t.sol:742:35
+    |
+742 |             _registerRule(address(uint160(3000 + i)), 2e18, 2_400e18);
+    |                                   ^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint160' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/reactive/PulseGuardReactive.sol:112:55
+    |
+112 |     bytes32 internal constant REASON_NO_ACTIVE_RULE = bytes32("NO_ACTIVE_RULE");
+    |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'bytes32' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+    --> test/PulseGuardReactive.t.sol:1250:17
+     |
+1250 |         require(bytes4(payload_) == PositionGuard.protect.selector, "selector");
+     |                 ^^^^^^^^^^^^^^^^
+     |
+     = note: consider disabling this lint if you're certain the cast is safe
+             
+             // casting to 'bytes4' is safe because [explain why]
+             // forge-lint: disable-next-line(unsafe-typecast)
+             
+             
+     = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/reactive/PulseGuardReactive.sol:224:5
+    |
+224 | /     modifier onlyOwner() {
+225 | |         require(msg.sender == owner, "not owner");
+226 | |         _;
+227 | |     }
+    | |_____^
+    |
+help: wrap modifier logic to reduce code size
+    |
+224 ~     modifier onlyOwner() {
+225 +         _onlyOwner();
+226 +         _;
+227 +     }
+228 + 
+229 +     function _onlyOwner() internal {
+230 +         require(msg.sender == owner, "not owner");
+231 +     }
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/reactive/PulseGuardReactive.sol:500:16
+    |
+500 |         return uint64(originTs_);
+    |                ^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint64' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/mocks/MockSystem.sol:109:14
+    |
+109 |     function requestCallbackV_1_0(ISystemContract.CallbackConfiguration_V_1_0 memory config_) external {
+    |              ^^^^^^^^^^^^^^^^^^^^ help: consider using: `requestCallbackV10`
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/reactive/PulseGuardReactive.sol:529:33
+    |
+529 |         uint16 maxSlippageBps = uint16(toleranceWord);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint16' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/reactive/PulseGuardReactive.sol:989:26
+    |
+989 |         rule_.attempts = uint8(attemptId);
+    |                          ^^^^^^^^^^^^^^^^
+    |
+    = note: consider disabling this lint if you're certain the cast is safe
+            
+            // casting to 'uint8' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[screaming-snake-case-const]: constants should use SCREAMING_SNAKE_CASE
+  --> src/amm/PulsePool.sol:52:28
+   |
+52 |     string public constant name = "PulsePool LP";
+   |                            ^^^^ help: consider using: `NAME`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-const
+
+note[screaming-snake-case-const]: constants should use SCREAMING_SNAKE_CASE
+  --> src/amm/PulsePool.sol:53:28
+   |
+53 |     string public constant symbol = "PULSE-LP";
+   |                            ^^^^^^ help: consider using: `SYMBOL`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-const
+
+note[screaming-snake-case-const]: constants should use SCREAMING_SNAKE_CASE
+  --> src/amm/PulsePool.sol:54:27
+   |
+54 |     uint8 public constant decimals = 18;
+   |                           ^^^^^^^^ help: consider using: `DECIMALS`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-const
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/amm/PulsePool.sol:56:39
+   |
+56 |     address public immutable override token0;
+   |                                       ^^^^^^ help: consider using: `TOKEN0`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/amm/PulsePool.sol:57:39
+   |
+57 |     address public immutable override token1;
+   |                                       ^^^^^^ help: consider using: `TOKEN1`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/amm/PulsePool.sol:58:38
+   |
+58 |     uint16 public immutable override feeBps;
+   |                                      ^^^^^^ help: consider using: `FEE_BPS`
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+  --> src/amm/PulsePool.sol:72:5
+   |
+72 | /     modifier nonReentrant() {
+73 | |         if (_lock != 1) revert Reentrancy();
+74 | |         _lock = 2;
+75 | |         _;
+76 | |         _lock = 1;
+77 | |     }
+   | |_____^
+   |
+help: wrap modifier logic to reduce code size
+   |
+72 ~     modifier nonReentrant() {
+73 +         _nonReentrantBefore();
+74 +         _;
+75 +         _nonReentrantAfter();
+76 +     }
+77 + 
+78 +     function _nonReentrantBefore() internal {
+79 +         if (_lock != 1) revert Reentrancy();
+80 +         _lock = 2;
+81 +     }
+82 + 
+83 +     function _nonReentrantAfter() internal {
+84 +         _lock = 1;
+85 +     }
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+== forge test
+No files changed, compilation skipped
+
+Ran 58 tests for test/PositionGuard.t.sol:PositionGuardTest
+[PASS] test_abandonEndsTheRuleAndFreesTheEscrow() (gas: 208368)
+[PASS] test_abandonForAnOlderVersionIsRefused() (gas: 260041)
+[PASS] test_abandonIsAuthenticated() (gas: 242244)
+[PASS] test_absoluteFloorRefusesASaleBelowIt() (gas: 389138)
+[PASS] test_attemptIdOutOfRangeIsDiscarded() (gas: 246031)
+[PASS] test_betterPriceThanTheCallbackAssumedStillExecutes() (gas: 419839)
+[PASS] test_cancelRule_freesThePosition() (gas: 218449)
+[PASS] test_cancelRule_namesTheVersionItCancels() (gas: 248304)
+[PASS] test_constructorBindsThePoolToThisPair() (gas: 1081706)
+[PASS] test_corroboration_isBoundToASecondDistinctVenue() (gas: 38360)
+[PASS] test_corroboration_lossSpendsTheAttemptBudget() (gas: 444589)
+[PASS] test_corroboration_paysWhenBothVenuesAgree() (gas: 399153)
+[PASS] test_corroboration_refusesAQuietWitnessAndRecoversOnTheNextAttempt() (gas: 451366)
+[PASS] test_corroboration_refusesAVenueOutsideTheBand() (gas: 440403)
+[PASS] test_corroboration_refusesAVenueThatCannotTestify() (gas: 3000579)
+[PASS] test_corroboration_rejectsAWitnessOfAnotherPair() (gas: 2596783)
+[PASS] test_corroboration_rejectsTheSamePoolTwice() (gas: 78516)
+[PASS] test_duplicateDeliveryIsDiscardedAndCostsNoAttempt() (gas: 366743)
+[PASS] test_expiredDecisionIsDiscardedAndCostsNoAttempt() (gas: 330676)
+[PASS] test_fillNeverLandsBelowTheAbsoluteFloor() (gas: 377877)
+[PASS] test_fiveRefusalsEndTheRuleAndFreeTheEscrow() (gas: 284677)
+[PASS] test_fund_recordsBalance() (gas: 81589)
+[PASS] test_fund_revertsOnZero() (gas: 16117)
+[PASS] test_futureStampsAreDiscarded() (gas: 326535)
+[PASS] test_minOutBelowTheUsersFloorIsRaisedNotRefused() (gas: 363602)
+[PASS] test_newAttemptIdIsANewAttempt() (gas: 280547)
+[PASS] test_newVersionRestartsTheAttemptBudget() (gas: 314039)
+[PASS] test_olderAttemptIdCannotUndoANewerOne() (gas: 280091)
+[PASS] test_pauseBlocksNewRules() (gas: 81523)
+[PASS] test_previewFloor_matchesTheTolerance() (gas: 241327)
+[PASS] test_protect_acceptsExactlyTheUsersFloor() (gas: 357649)
+[PASS] test_protect_emitsRuleCallbackIgnoredWhenNoActiveRule() (gas: 90949)
+[PASS] test_protect_refusesWhenTheVenueIsStillAboveTheStop() (gas: 288205)
+[PASS] test_protect_rejectsCallbackForAnOlderRuleVersion() (gas: 399260)
+[PASS] test_protect_revertsForNonProxyCaller() (gas: 234096)
+[PASS] test_protect_revertsForUnexpectedReactiveContract() (gas: 236740)
+[PASS] test_protect_revertsWhenPaused() (gas: 242250)
+[PASS] test_protect_swapsAndPaysTheUser() (gas: 363453)
+[PASS] test_registerRule_carriesTheAbsoluteFloor() (gas: 255013)
+[PASS] test_registerRule_locksAmountAndEmits() (gas: 240673)
+[PASS] test_registerRule_rejectsAPositionTheVenueCannotPrice() (gas: 102846)
+[PASS] test_registerRule_rejectsAnAbsoluteFloorTheVenueCannotPay() (gas: 98026)
+[PASS] test_registerRule_rejectsUnusableSlippage() (gas: 235955)
+[PASS] test_registerRule_revertsAboveFreeBalance() (gas: 81467)
+[PASS] test_registerRule_revertsOnZeroStop() (gas: 76525)
+[PASS] test_registerRule_revertsWhenAlreadyActive() (gas: 229466)
+[PASS] test_ruleCapIsEnforcedOnThisSide() (gas: 5341112)
+[PASS] test_stalePayloadDoesNotConsumeTheAttemptNumber() (gas: 408245)
+[PASS] test_stalePriceObservationIsDiscarded() (gas: 329247)
+[PASS] test_swapFailureKeepsTheRuleAndTheEscrow() (gas: 378948)
+[PASS] test_syncRule_emitsNothingAfterThePositionIsWithdrawn() (gas: 195172)
+[PASS] test_syncRule_emitsNothingForAnAddressWithNoRule() (gas: 17047)
+[PASS] test_syncRule_isRateLimitedPerAddress() (gas: 266892)
+[PASS] test_syncRule_stillReportsACancellationOnce() (gas: 243756)
+[PASS] test_venueSpotPrice_matchesReserves() (gas: 16952)
+[PASS] test_withdraw_returnsEscrow() (gas: 87611)
+[PASS] test_withdraw_revertsAboveFreeBalance() (gas: 79646)
+[PASS] test_withdraw_revertsWhileRuleHoldsFunds() (gas: 197466)
+Suite result: ok. 58 passed; 0 failed; 0 skipped; finished in 24.48ms (20.51ms CPU time)
+
+Ran 66 tests for test/PulseGuardReactive.t.sol:PulseGuardReactiveTest
+[PASS] testFuzz_priceCrossNeverReverts(uint96,uint96) (runs: 256, μ: 293267, ~: 293534)
+[PASS] test_abandonRetriesWithoutAPrice() (gas: 2637893)
+[PASS] test_addVenue_rejectsDuplicatesAndCap() (gas: 1242053)
+[PASS] test_anomalousVenueIsReportedNotUsed() (gas: 290733)
+[PASS] test_answerForAnotherVersionIsIgnored() (gas: 936345)
+[PASS] test_cancellationCannotOverwriteAPaidOutcome() (gas: 823614)
+[PASS] test_capacityReclaimsDeadSlotsBeforeRejectingALiveRule() (gas: 7153852)
+[PASS] test_corroborationStatusReportsVotes() (gas: 95267)
+[PASS] test_cursorAdvancesPastFailingRules() (gas: 2470600)
+[PASS] test_delayedAnswerCannotClearANewerAttempt() (gas: 1341443)
+[PASS] test_discardedAttemptIsAcknowledged() (gas: 943894)
+[PASS] test_execPoolMustLiveOnTheDestinationChain() (gas: 7175746)
+[PASS] test_execVenueCannotBeRemovedOrRepointed() (gas: 42500)
+[PASS] test_exhaustedAttemptsAskForAnAbandonAndWaitForItsReceipt() (gas: 2488237)
+[PASS] test_failedProtectionIsTerminal() (gas: 813344)
+[PASS] test_ignoredCallbackSettlesAnAbandoningRule() (gas: 2419634)
+[PASS] test_malformedLogIsDroppedNotReverted() (gas: 51145)
+[PASS] test_manipulatedExecutionVenueIsSuppressed() (gas: 1003897)
+[PASS] test_matchingFailureEndsTheRule() (gas: 222369)
+[PASS] test_maxFiresPerReactAndCursorRotation() (gas: 3195422)
+[PASS] test_newVersionStartsWithAFreshBudget() (gas: 1325781)
+[PASS] test_newerTerminalEventIsAdoptedAndFreesTheSlot() (gas: 938788)
+[PASS] test_noCallbackWhilePriceIsAboveStop() (gas: 286093)
+[PASS] test_noCallbackWithoutExecPool() (gas: 6574973)
+[PASS] test_olderRegistrationCannotReplaceANewerRule() (gas: 295030)
+[PASS] test_oneShotConfigRequiresTheDestinationFirst() (gas: 5430920)
+[PASS] test_onlyOwnerCanPoke() (gas: 13148)
+[PASS] test_pause_unsubscribesEverything() (gas: 2393259)
+[PASS] test_pausedContractDoesNothing() (gas: 571731)
+[PASS] test_pendingRuleIsNotFiredTwiceWithinCooldown() (gas: 980723)
+[PASS] test_pendingRuleIsRetriedAfterCooldown() (gas: 1329845)
+[PASS] test_pendingRuleRearmsWhenPriceRecovers() (gas: 986093)
+[PASS] test_pokeReevaluatesWithoutNewLog() (gas: 1324308)
+[PASS] test_priceCross_firesOneCallbackWithComputedMinOut() (gas: 1049394)
+[PASS] test_protectedEventSettlesTheRule() (gas: 832468)
+[PASS] test_react_ignoresChainMismatch() (gas: 36359)
+[PASS] test_react_ignoresUnknownVenue() (gas: 29134)
+[PASS] test_react_rejectsNonSystemCaller() (gas: 21092)
+[PASS] test_react_updatesMirrorFromSync() (gas: 73671)
+[PASS] test_removeVenue_dropsSubscriptions() (gas: 180736)
+[PASS] test_ruleArmedBelowPriceFiresImmediately() (gas: 936209)
+[PASS] test_ruleCancellationRemovesRule() (gas: 222328)
+[PASS] test_ruleCapIsEnforced() (gas: 6992640)
+[PASS] test_ruleFromOtherContractIsIgnored() (gas: 30015)
+[PASS] test_ruleRegistrationIsMirrored() (gas: 256884)
+[PASS] test_ruleRegistrationRejectsZeroStop() (gas: 33269)
+[PASS] test_rulesFiredTogetherArePricedSequentially() (gas: 2195448)
+[PASS] test_sameReservesWithANewTimestampRefreshTheQuote() (gas: 49645)
+[PASS] test_sameVersionReAnnouncementChangesNothing() (gas: 999034)
+[PASS] test_schedulerFailureIsIsolatedToItsOwnRule() (gas: 1293302)
+[PASS] test_secondVenueAloneCannotFireTheRule() (gas: 996481)
+[PASS] test_settledVersionCannotBeResurrected() (gas: 360732)
+[PASS] test_singleVenueDeploymentCannotFire() (gas: 6866404)
+[PASS] test_staleFailureDoesNotEndTheRearmedRule() (gas: 997601)
+[PASS] test_staleOriginLogCannotRollBackTheMirror() (gas: 91143)
+[PASS] test_staleQuoteIsNotUsed() (gas: 265065)
+[PASS] test_staleSecondVenueBlocksTheSingleVenueTrigger() (gas: 1002554)
+[PASS] test_subscriptions_coverVenuesAndGuard() (gas: 10626)
+[PASS] test_truncatedFailurePayloadIsDroppedNotReverted() (gas: 258119)
+[PASS] test_unacknowledgedAbandonKeepsTheRecordAndStopsRetrying() (gas: 2684903)
+[PASS] test_uniswapV2SyncShapeIsMirroredButNotPriced() (gas: 303402)
+[PASS] test_unpriceableRuleRunsOutOfBudget() (gas: 709291)
+[PASS] test_v2PayloadWithHighBitsIsDropped() (gas: 51864)
+[PASS] test_wildOriginTimestampIsDroppedNotInvented() (gas: 283387)
+[PASS] test_wildToleranceIsRejectedNotReverted() (gas: 261876)
+[PASS] test_zeroReserveLogInvalidatesTheQuote() (gas: 44958)
+Suite result: ok. 66 passed; 0 failed; 0 skipped; finished in 76.05ms (74.58ms CPU time)
+
+Ran 14 tests for test/PulsePool.t.sol:PulsePoolTest
+[PASS] testFuzz_swap_neverDecreasesK(uint96) (runs: 256, μ: 76937, ~: 77058)
+[PASS] testFuzz_swap_neverRemovesMoreThanReserve(uint96) (runs: 256, μ: 73859, ~: 74173)
+[PASS] test_addLiquidity_proportionalShares() (gas: 85134)
+[PASS] test_addLiquidity_revertsBelowMinShares() (gas: 25360)
+[PASS] test_firstLiquidity_locksMinimum() (gas: 21310)
+[PASS] test_removeLiquidity_returnsProportional() (gas: 86732)
+[PASS] test_removeLiquidity_revertsAboveBalance() (gas: 22755)
+[PASS] test_removeLiquidity_revertsOnSlippage() (gas: 26473)
+[PASS] test_swap_emitsSyncAndSwapWithPostTradeReserves() (gas: 85236)
+[PASS] test_swap_movesPrice() (gas: 73897)
+[PASS] test_swap_revertsOnExpiredDeadline() (gas: 19027)
+[PASS] test_swap_revertsOnSlippage() (gas: 23955)
+[PASS] test_swap_revertsOnUnknownToken() (gas: 16896)
+[PASS] test_swap_revertsOnZeroAmount() (gas: 18781)
+Suite result: ok. 14 passed; 0 failed; 0 skipped; finished in 37.98ms (37.43ms CPU time)
+
+Ran 6 tests for test/Integration.t.sol:IntegrationTest
+[PASS] test_cancelEventFromTheGuardClearsTheMirror() (gas: 424619)
+[PASS] test_lateCallbackForACancelledVersionDoesNotEndTheNewRule() (gas: 1958882)
+[PASS] test_recoveredPriceDoesNotTakeTheProtectionAway() (gas: 1884728)
+[PASS] test_secondVenueSignalDoesNotFireOrEndTheRule() (gas: 629713)
+[PASS] test_userReAnnouncesALostRule() (gas: 3695003)
+[PASS] test_wholeLoop_usingOnlyTheEventsTheContractsEmit() (gas: 1295755)
+Suite result: ok. 6 passed; 0 failed; 0 skipped; finished in 7.83ms (6.27ms CPU time)
+
+Ran 7 tests for test/GuardFuzz.t.sol:GuardFuzzTest
+[PASS] testFuzz_absoluteFloorIsNeverUndercut(uint256,uint256) (runs: 256, μ: 376063, ~: 376338)
+[PASS] testFuzz_onlyProxyCanProtect(address) (runs: 256, μ: 16247, ~: 16247)
+[PASS] testFuzz_onlyTrustedReactiveCanProtect(address) (runs: 256, μ: 16335, ~: 16335)
+[PASS] testFuzz_outOfRangeAttemptChangesNothing(uint256) (runs: 256, μ: 255447, ~: 255495)
+[PASS] testFuzz_payoutNeverBelowSlippageFloor(uint256,uint16) (runs: 256, μ: 360528, ~: 360344)
+[PASS] testFuzz_priceAboveStopNeverPays(uint256) (runs: 256, μ: 277966, ~: 278003)
+[PASS] testFuzz_withdrawNeverReachesArmedEscrow(uint256,uint256) (runs: 256, μ: 239886, ~: 239620)
+Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 254.56ms (317.88ms CPU time)
+
+Ran 5 tests for test/GuardInvariant.t.sol:GuardInvariantTest
+[PASS] invariant_attemptsAndCoverage() (runs: 256, calls: 128000, reverts: 0)
+
+╭--------------+----------+-------+---------+----------╮
+| Contract     | Selector | Calls | Reverts | Discards |
++======================================================+
+| GuardHandler | arm      | 16110 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | callback | 15930 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | cancel   | 16130 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | crash    | 15892 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | fund     | 16041 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | pump     | 15807 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | warp     | 15924 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | withdraw | 16166 | 0       | 0        |
+╰--------------+----------+-------+---------+----------╯
+
+[PASS] invariant_escrowEqualsRecordedBalance() (runs: 256, calls: 128000, reverts: 0)
+
+╭--------------+----------+-------+---------+----------╮
+| Contract     | Selector | Calls | Reverts | Discards |
++======================================================+
+| GuardHandler | arm      | 15899 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | callback | 16203 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | cancel   | 16171 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | crash    | 15912 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | fund     | 16221 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | pump     | 15739 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | warp     | 16053 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | withdraw | 15802 | 0       | 0        |
+╰--------------+----------+-------+---------+----------╯
+
+[PASS] invariant_neverPaysBelowUserFloor() (runs: 256, calls: 128000, reverts: 0)
+
+╭--------------+----------+-------+---------+----------╮
+| Contract     | Selector | Calls | Reverts | Discards |
++======================================================+
+| GuardHandler | arm      | 15972 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | callback | 16130 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | cancel   | 15977 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | crash    | 15923 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | fund     | 15981 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | pump     | 16069 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | warp     | 15955 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | withdraw | 15993 | 0       | 0        |
+╰--------------+----------+-------+---------+----------╯
+
+[PASS] invariant_onePayoutPerVersion() (runs: 256, calls: 128000, reverts: 0)
+
+╭--------------+----------+-------+---------+----------╮
+| Contract     | Selector | Calls | Reverts | Discards |
++======================================================+
+| GuardHandler | arm      | 16072 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | callback | 16080 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | cancel   | 15859 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | crash    | 16031 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | fund     | 15811 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | pump     | 16136 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | warp     | 15978 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | withdraw | 16033 | 0       | 0        |
+╰--------------+----------+-------+---------+----------╯
+
+[PASS] invariant_payoutsOnlyToTheOwner() (runs: 256, calls: 128000, reverts: 0)
+
+╭--------------+----------+-------+---------+----------╮
+| Contract     | Selector | Calls | Reverts | Discards |
++======================================================+
+| GuardHandler | arm      | 16001 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | callback | 15969 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | cancel   | 15636 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | crash    | 16175 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | fund     | 16064 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | pump     | 15960 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | warp     | 15891 | 0       | 0        |
+|--------------+----------+-------+---------+----------|
+| GuardHandler | withdraw | 16304 | 0       | 0        |
+╰--------------+----------+-------+---------+----------╯
+
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 43.57s (74.36s CPU time)
+
+Ran 11 tests for test/PulseMath.t.sol:PulseMathTest
+[PASS] testFuzz_amountOut_neverDrainsReserve(uint96,uint64,uint64) (runs: 256, μ: 4452, ~: 4452)
+[PASS] testFuzz_sqrt_isFloor(uint96) (runs: 256, μ: 8354, ~: 7478)
+[PASS] test_amountOut_matchesConstantProductFormula() (gas: 4829)
+[PASS] test_amountOut_monotonicInSize() (gas: 5014)
+[PASS] test_amountOut_revertsOnBadFee() (gas: 3856)
+[PASS] test_amountOut_revertsOnInputAboveTheReserveCeiling() (gas: 4124)
+[PASS] test_applySlippage() (gas: 4076)
+[PASS] test_priceWethInUsdc_matchesReserves() (gas: 3519)
+[PASS] test_priceWethInUsdc_revertsOnEmptyReserve() (gas: 3962)
+[PASS] test_priceWethInUsdc_revertsWhenReserveTooLarge() (gas: 3927)
+[PASS] test_sqrt() (gas: 13633)
+Suite result: ok. 11 passed; 0 failed; 0 skipped; finished in 43.62s (43.62s CPU time)
+
+Ran 7 test suites in 43.74s (87.58s CPU time): 167 tests passed, 0 failed, 0 skipped (167 total tests)
+== local end-to-end loop
+anvil on http://127.0.0.1:55927 · chain id 84532 (pretending to be Base Sepolia)
+
+system contract    0x8888888888888888888888888888888888888888  (MockSystem etched, so onlySystem passes)
+callback proxy     0x476F44b11F5C942c58f4c8E3d0300E5710743585
+
+PulseGuardReactive 0x5FC8d32690cc91D4c39d9d3abcBD16989F875707
+PositionGuard      0x0165878A594ca255338adfa4d48449f69242Eb8F
+ALPHA pool         0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
+BETA pool          0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9
+
+rule armed at 2,400 USDC/WETH      tx 0xfd7896855a750f894526e54dc04ce50c8b2927d7f4e07c1da1a45bd3dda0ffde
+mirrored rules            1
+live price                2,500.00 USDC/WETH
+
+control: ALPHA dumped 5.3 mWETH → 2,199.39 vs BETA 2,500.00 (13.7% apart, under the 2,400 stop)
+        the guard's own floors would have allowed the fill: the pool pays 4,285.41 mUSDC against an absolute floor of 4,280.12
+        rule still armed: fires=0 requests=0 (both must be 0)
+        ALPHA bought back to 2,499.53 so the trigger starts from two healthy venues
+origin swap        tx 0x7118a24bc22649a1aa6fafe64d7cd507be6aac80fb2157080381d07f7874bf7b  (3 mWETH into ALPHA)
+                   ALPHA 200,018.64 / 80.02 → 192,811.90 / 83.02
+react()            tx 0xa7ca911c64754c69b41be6f36d9ad3018be34c060dca85a8f22659dce3d9fd18
+live price         2,322.41 USDC/WETH
+protections fired  1
+callback request   → protect(0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266)
+                   minOut 4,477.05 mUSDC · trigger 2,322.41 USDC/WETH
+protect()          tx 0x5afb3ac7cc27a079948a5a166b8187a065171f0ab543eeea70007e302cf7c2cd
+
+mUSDC to the owner   +4,522.27
+escrow left          0.00 mWETH · rule active=False · executed=True · refused attempts=0
+event               RuleProtected(amountIn 2.00, amountOut 4,522.27, minOut 4,477.05, nonce 1) from the receipt
+WETH held by guard   0.00
+mirrored rules left  0  (0 = the settled rule freed its slot)
+
+the whole loop works on a bare EVM: event → react() → callback → protection.
+== verify: contracts build, tests pass, the local loop protects a position, and the control fires nothing
