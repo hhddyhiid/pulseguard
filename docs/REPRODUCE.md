@@ -79,8 +79,11 @@ $ python3 ops/replay_market.py fetch --days 7    # 173,693 + 46,198 swaps, cache
 $ python3 ops/replay_market.py run --days 7
 ```
 
-`fetch` needs a public RPC and may take a few minutes; the cache is committed (`analysis/replay.json`), so `run`
-works without it. `docs/REPLAY.md` holds the tables: the stop's outcome against holding, the sale's own price
+`fetch` needs a public RPC and takes a few minutes; it writes about 32 MB of raw swaps to `analysis/cache/`,
+which is **not** committed. `run` therefore stops with `missing cache …; run: python3 ops/replay_market.py fetch
+--days 7` if you have not fetched — that is the one command line in this file that needs the network before it
+works. `analysis/replay.json` (the tables this produced) *is* committed, so you can read the result without
+running anything. `docs/REPLAY.md` holds the tables: the stop's outcome against holding, the sale's own price
 impact at the pool's real Uniswap-v3 depth, and the sandwich boundary.
 
 ## 5. The mutant sweep (needs network for `forge`'s toolchain only)

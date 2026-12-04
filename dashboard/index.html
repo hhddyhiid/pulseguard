@@ -462,7 +462,7 @@
       <div class="mono" id="alphaOut" style="font-size:22px;margin-top:8px">2,199.39</div>
       <input id="alphaSlider" type="range" min="1700" max="2700" step="1" value="2199" aria-label="execution venue price">
       <div class="note" style="margin-top:0">Stop: <span class="mono">2,400.00</span> · BETA (second venue, recorded): <span class="mono" id="betaOut">2,500.00</span> · band: <span class="mono">10%</span></div>
-      <div class="note">At the recorded control, ALPHA was 13.66% under BETA: a real single-venue dislocation, and the guard did not sell. Move the slider above 2,400 and BETA corroborates again — the same rule then protects.</div>
+      <div class="note">In the previous deployment's control, ALPHA was 13.66% under BETA: a real single-venue dislocation, and the guard did not sell. Move the slider above 2,400 and BETA corroborates again — the same rule then protects.</div>
       <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:12px;cursor:pointer">
         <input id="betaFresh" type="checkbox" checked> BETA publishes a fresh quote at all
       </label>
@@ -1134,7 +1134,7 @@ function renderSandbox() {
   let why;
   if (!belowStop) why = `ALPHA is ${((alpha / STOP) * 100 - 100).toFixed(2)}% above the stop, so there is nothing to protect.`;
   else if (!fresh) why = "ALPHA is under the stop, but no second venue has a fresh quote. An absent vote cannot carry a sale — the contract calls this VenueUncorroborated.";
-  else if (!withinBand) why = `ALPHA is under the stop, but BETA's quote is ${(diff / alpha * 100).toFixed(2)}% away — outside the 10% band. A dislocation only this venue prints is an anomaly, not a market (this is the recorded 13.66% control).`;
+  else if (!withinBand) why = `ALPHA is under the stop, but BETA's quote is ${(diff / alpha * 100).toFixed(2)}% away — outside the 10% band. A dislocation only this venue prints is an anomaly, not a market (the previous deployment's 13.66% control).`;
   else why = `ALPHA is under the stop and BETA corroborates it within ${(diff / alpha * 100).toFixed(2)}%. Fresh, agreeing, and under the stop: the callback asks the guard to sell, and the guard still re-checks this venue and the owner's floor.`;
   document.getElementById("pgWhy").textContent = why;
   pg.className = "verdict " + (fires ? "yes" : "no");

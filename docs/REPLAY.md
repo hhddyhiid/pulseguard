@@ -83,3 +83,12 @@ At every one of the 173,693 swaps, the comparison venue's latest quote was compa
 - It is the deployed rule over real prices with the contracts' own constants. It does not claim the deployment is on mainnet: the deployment is on Base Sepolia and Reactive Lasna.
 - The window is short by design and can be re-run by anyone: `python3 ops/replay_market.py fetch --days N` then `run --days N`.
 - It prices a sell at the venue's own post-trade price; it does not model a position's entry, funding, or a user who re-arms after an exit.
+
+## What this replay models, and what it does not
+
+The replay runs the *reactive* side's decision: the one-hour quote window the mirror uses to notice a crossing,
+the 10% band, the slippage and absolute floors, one second of delivery. It does **not** model the guard's
+delivery-time check (`COMPARISON_TTL = 300 s`), which is exercised on chain instead (`docs/RUN-V2.md`) and in
+the test suite. On a deep market the two differ only when a witness goes quiet for minutes, which the replay's
+data cannot show: 173,693 swaps over seven days is a continuous market, and that is the case the recorded
+refusal is about.
